@@ -3,6 +3,8 @@ import os
 import re
 from dataclasses import dataclass
 
+from ln2oc_watchdog.users import USERNAME_RE
+
 
 class ConfigError(Exception):
     pass
@@ -11,7 +13,9 @@ class ConfigError(Exception):
 @dataclass(frozen=True)
 class Config:
     token: str
-    allowed_users: frozenset[int]
+    allowed_ids: frozenset[int]        # TELEGRAM_ALLOWED_USERS: numeric ids...
+    allowed_usernames: frozenset[str]  # ...and @usernames (lowercase, no "@"), bound to an id on first use
+    state_file: str                    # username -> id bindings (see users.py)
     api_url: str          # Bot API base URL (a fake server in the tests)
     test_env: bool        # Telegram's test environment: /bot<token>/test/<method>
     db_path: str          # ln2oc's SQLite, opened read-only
@@ -36,17 +40,20 @@ def load(env=os.environ) -> Config:
     if not _TOKEN_RE.fullmatch(token):
         errors.append("TELEGRAM_BOT_TOKEN missing or malformed (expected <id>:<secret> from @BotFather)")
 
-    users: set[int] = set()
+    ids: set[int] = set()
+    usernames: set[str] = set()
     for part in env.get("TELEGRAM_ALLOWED_USERS", "").split(","):
         part = part.strip()
         if not part:
             continue
-        if not part.isdigit():
-            errors.append(f"TELEGRAM_ALLOWED_USERS: {part!r} is not a numeric Telegram user id")
+        if part.isdigit():
+            ids.add(int(part))
+        elif part.startswith("@") and USERNAME_RE.fullmatch(part[1:]):
+            usernames.add(part[1:].lower())
         else:
-            users.add(int(part))
-    if not users:
-        errors.append("TELEGRAM_ALLOWED_USERS is empty (comma-separated numeric user ids)")
+            errors.append(f"TELEGRAM_ALLOWED_USERS: {part!r} is neither a numeric user id nor an @username")
+    if not ids and not usernames:
+        errors.append("TELEGRAM_ALLOWED_USERS is empty (comma-separated @usernames or numeric user ids)")
 
     api_url = env.get("TELEGRAM_API_URL", "https://api.telegram.org").rstrip("/")
     if not api_url.startswith(("https://", "http://")):
@@ -76,10 +83,12 @@ def load(env=os.environ) -> Config:
     low_balance = _int("WATCHDOG_LOW_BALANCE_SAT", 200_000, 0, 21_000_000 * 100_000_000)
 
     halt_file = env.get("WATCHDOG_HALT_FILE", "/control/HALT")
+    state_file = env.get("WATCHDOG_STATE_FILE", "/control/watchdog-users.json")
     db_path = env.get("WATCHDOG_DB_PATH", "/data/ln2oc.db")
     if errors:
         raise ConfigError("; ".join(errors))
-    return Config(token=token, allowed_users=frozenset(users), api_url=api_url, test_env=test_env == "1",
+    return Config(token=token, allowed_ids=frozenset(ids),
+                  allowed_usernames=frozenset(usernames), state_file=state_file, api_url=api_url, test_env=test_env == "1",
                   db_path=db_path, halt_file=halt_file, ln2oc_url=ln2oc_url, poll_seconds=int(poll),
                   held_alert_minutes=held_alert,
                   lnd_host=env.get("WATCHDOG_LND_GRPC_HOST", "lnd:10009"),

@@ -1,13 +1,15 @@
+import json
 import os
 import sqlite3
 
 import pytest
 
-from conftest import ADMIN, ADMIN2, STRANGER, TOKEN
+from conftest import ADMIN, ADMIN2, OPERATOR, OPERATOR_NAME, STRANGER, TOKEN
 from ln2oc_watchdog import format as fmt
 from ln2oc_watchdog.bot import HALT_CONFIRM_SECONDS, HALT_EFFECT_SECONDS, Watchdog
 from ln2oc_watchdog.config import ConfigError, load
 from ln2oc_watchdog.telegram import Telegram
+from ln2oc_watchdog.users import StateError
 
 
 def _halt_nonce(tg):
@@ -20,10 +22,13 @@ def _halt_nonce(tg):
 def test_config_requires_token_and_users():
     with pytest.raises(ConfigError, match="TELEGRAM_BOT_TOKEN.*TELEGRAM_ALLOWED_USERS"):
         load({})
-    with pytest.raises(ConfigError, match="not a numeric"):
-        load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "@lucas"})
-    cfg = load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1, 2,"})
-    assert cfg.allowed_users == {1, 2} and cfg.halt_file == "/control/HALT" and not cfg.test_env
+    for bad in ("lucas_jeffrey", "@abc", "@with-dash", "@" + "x" * 33):
+        with pytest.raises(ConfigError, match="neither a numeric"):
+            load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": bad})
+    cfg = load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1, @LucasJeffreyP2P, 2,"})
+    assert cfg.allowed_ids == {1, 2} and cfg.allowed_usernames == {"lucasjeffreyp2p"}
+    assert cfg.halt_file == "/control/HALT" and cfg.state_file == "/control/watchdog-users.json"
+    assert not cfg.test_env
 
 
 def test_test_environment_path(tg):
@@ -282,3 +287,54 @@ def test_halt_file_removed_by_hand_is_reported(bot, tg):
     os.remove(bot.cfg.halt_file)
     bot.run_once()
     assert "HALT manual levantado" in tg.texts()
+
+
+# ---------------------------------------------------------------- @username
+
+def test_username_is_bound_on_first_message(bot, tg, cfg, lnd, clock):
+    assert tg.sent(OPERATOR) == []  # unbound: no chat id to write to yet
+    tg.clear()
+    tg.push_message(OPERATOR, "/swaps", username=OPERATOR_NAME.lower())
+    bot.run_once()
+    assert "🔗 @op_user quedó vinculado al id 3333" in tg.texts(ADMIN)
+    assert "vinculado" in tg.texts(OPERATOR) and "HALT manual: no" in tg.texts(OPERATOR)
+    assert "No hay swaps" in tg.texts(OPERATOR)  # and the command itself is answered
+    assert json.load(open(cfg.state_file)) == {"op_user": OPERATOR}
+
+    # The binding survives a restart: the startup message reaches it.
+    tg.clear()
+    Watchdog(cfg, clock=clock, lnd=lnd).start()
+    assert "watchdog arrancó" in tg.texts(OPERATOR)
+
+
+def test_bound_username_from_another_id_is_ignored(bot, tg, cfg):
+    tg.push_message(OPERATOR, "/start", username=OPERATOR_NAME)
+    bot.run_once()
+    tg.clear()
+    tg.push_message(STRANGER, "/status", username=OPERATOR_NAME)  # took over the username
+    tg.push_message(STRANGER, "/halt", username=OPERATOR_NAME)
+    tg.push_button(STRANGER, "halt:x")
+    bot.run_once()
+    assert tg.sent(STRANGER) == []
+    assert tg.texts(ADMIN).count("escribió desde el id 9999") == 1  # reported once
+    assert not os.path.exists(cfg.halt_file)
+    assert json.load(open(cfg.state_file)) == {"op_user": OPERATOR}
+
+    # The bound account keeps access after renaming itself.
+    tg.clear()
+    tg.push_message(OPERATOR, "/status", username="new_name")
+    bot.run_once()
+    assert "HALT manual" in tg.texts(OPERATOR)
+
+
+def test_username_is_not_bound_from_a_group(bot, tg, cfg):
+    tg.push_message(OPERATOR, "/status", chat_type="group", username=OPERATOR_NAME)
+    bot.run_once()
+    assert not os.path.exists(cfg.state_file)
+
+
+def test_corrupt_state_file_refuses_to_start(cfg, lnd):
+    with open(cfg.state_file, "w") as f:
+        f.write('{"op_user": "3333"}')
+    with pytest.raises(StateError):
+        Watchdog(cfg, lnd=lnd)

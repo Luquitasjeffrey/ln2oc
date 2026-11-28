@@ -132,6 +132,8 @@ services:
       - TELEGRAM_API_URL=${TELEGRAM_API_URL:-https://api.telegram.org}
       - WATCHDOG_DB_PATH=/data/ln2oc.db
       - WATCHDOG_HALT_FILE=/control/HALT
+      # @username -> id bindings (TELEGRAM_ALLOWED_USERS with @usernames).
+      - WATCHDOG_STATE_FILE=/control/watchdog-users.json
       - WATCHDOG_LN2OC_URL=http://ln2oc:8000
       - WATCHDOG_HELD_ALERT_MINUTES=${WATCHDOG_HELD_ALERT_MINUTES:-30}
       - WATCHDOG_LND_CHECK_SECONDS=${WATCHDOG_LND_CHECK_SECONDS:-60}

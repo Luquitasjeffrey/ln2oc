@@ -20,6 +20,7 @@ from ln2oc_watchdog.db import ReadOnlyDB
 from ln2oc_watchdog.lnd import LndDown, ReadOnlyLnd
 from ln2oc_watchdog.monitor import Monitor
 from ln2oc_watchdog.telegram import Telegram
+from ln2oc_watchdog.users import Users
 
 logger = logging.getLogger("watchdog")
 
@@ -47,6 +48,7 @@ class Watchdog:
         # Refuses to start with a macaroon that grants anything but "read".
         self.lnd = lnd or ReadOnlyLnd(cfg.lnd_host, cfg.lnd_macaroon_path, cfg.lnd_tls_cert_path,
                                       cfg.lnd_tls_server_name)
+        self.users = Users(cfg.allowed_ids, cfg.allowed_usernames, cfg.state_file)
         self.db = ReadOnlyDB(cfg.db_path)
         self.monitor = Monitor(self.db)
         self.offset: int | None = None
@@ -67,7 +69,10 @@ class Watchdog:
     def start(self) -> None:
         me = self.tg.get_me()
         logger.info("Telegram bot @%s (id %s), %d allowed user(s), test_env=%s",
-                    me.get("username"), me.get("id"), len(self.cfg.allowed_users), self.cfg.test_env)
+                    me.get("username"), me.get("id"), len(self.cfg.allowed_ids) + len(self.cfg.allowed_usernames),
+                    self.cfg.test_env)
+        for name in self.users.unbound():
+            logger.warning("@%s is not bound yet: waiting for its first message to the bot", name)
         self.up = ln2oc_up(self.cfg.ln2oc_url)
         self.halt = halt_info(self.cfg.halt_file)
         lines = self._lnd_lines()
@@ -174,8 +179,18 @@ class Watchdog:
         return out
 
     def broadcast(self, text: str) -> None:
-        for user_id in sorted(self.cfg.allowed_users):
+        for user_id in self.users.recipients():
             self.tg.send(user_id, text)
+
+    def _authorize(self, user: dict) -> bool:
+        """Allowed? A username bound right now gets the current status; any notice
+        (a binding, an impostor) goes to every allowed user."""
+        allowed, notice = self.users.authorize(user)
+        if notice:
+            self.broadcast(notice)
+            if allowed:
+                self.tg.send(user["id"], "👁 <b>ln2oc watchdog</b>\n" + self._status())
+        return allowed
 
     # ---------------------------------------------------------------- updates
 
@@ -183,8 +198,8 @@ class Watchdog:
         if "callback_query" in update:
             cb = update["callback_query"]
             user = cb.get("from", {})
-            if user.get("id") not in self.cfg.allowed_users:
-                logger.warning("Ignoring button from unauthorized user id %s", user.get("id"))
+            if not self._authorize(user):
+                logger.warning("Ignoring button from unauthorized user id %s (@%s)", user.get("id"), user.get("username"))
                 return
             self._on_button(cb, user)
             return
@@ -192,9 +207,9 @@ class Watchdog:
         if not msg:
             return
         user = msg.get("from", {})
-        if user.get("id") not in self.cfg.allowed_users or msg.get("chat", {}).get("type") != "private":
-            logger.warning("Ignoring message from unauthorized user id %s (chat %s)",
-                           user.get("id"), msg.get("chat", {}).get("id"))
+        if msg.get("chat", {}).get("type") != "private" or not self._authorize(user):
+            logger.warning("Ignoring message from user id %s (@%s), chat %s",
+                           user.get("id"), user.get("username"), msg.get("chat", {}).get("id"))
             return
         text = (msg.get("text") or "").strip()
         if not text.startswith("/"):

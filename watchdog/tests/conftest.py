@@ -18,6 +18,8 @@ TOKEN = "123456:TEST-token-abcdefghijklmnopqrstuvwxyz"
 ADMIN = 1111
 ADMIN2 = 2222
 STRANGER = 9999
+OPERATOR = 3333              # allowed by @username only
+OPERATOR_NAME = "Op_User"    # usernames are case-insensitive
 
 
 class FakeTelegram:
@@ -67,8 +69,8 @@ class FakeTelegram:
         return True
 
     # helpers for the tests
-    def push_message(self, user_id, text, chat_type="private"):
-        self._push({"message": {"message_id": 1, "from": {"id": user_id, "username": f"u{user_id}"},
+    def push_message(self, user_id, text, chat_type="private", username=None):
+        self._push({"message": {"message_id": 1, "from": {"id": user_id, "username": username or f"u{user_id}"},
                                 "chat": {"id": user_id, "type": chat_type}, "text": text}})
 
     def push_button(self, user_id, data, message_id=7):
@@ -210,7 +212,8 @@ def db(tmp_path):
 def cfg(tmp_path, tg, ln2oc, db):
     control = tmp_path / "control"
     control.mkdir()
-    return load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": f"{ADMIN}, {ADMIN2}",
+    return load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": f"{ADMIN}, {ADMIN2}, @{OPERATOR_NAME}",
+                 "WATCHDOG_STATE_FILE": str(control / "watchdog-users.json"),
                  "TELEGRAM_API_URL": tg.url, "WATCHDOG_DB_PATH": db.path,
                  "WATCHDOG_HALT_FILE": str(control / "HALT"), "WATCHDOG_LN2OC_URL": ln2oc.url,
                  "WATCHDOG_POLL_SECONDS": "1"})

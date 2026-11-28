@@ -64,7 +64,7 @@ En `.env` (el compose le pasa al contenedor **solo** estas variables, no el `.en
 | Variable | |
 |---|---|
 | `TELEGRAM_BOT_TOKEN` | token de @BotFather (obligatorio) |
-| `TELEGRAM_ALLOWED_USERS` | ids numéricos de Telegram separados por coma (obligatorio). Para saber el tuyo: @userinfobot, o mandale algo al bot y mirá el log |
+| `TELEGRAM_ALLOWED_USERS` | `@usernames` y/o ids numéricos, separados por coma (obligatorio). Ej.: `@LucasJeffreyP2P` |
 | `TELEGRAM_TEST_ENV` | `1` = [entorno de pruebas de Telegram](https://core.telegram.org/bots/features#testing-your-bot) (`/bot<token>/test/…`) |
 | `TELEGRAM_API_URL` | por defecto `https://api.telegram.org` (los tests apuntan a un servidor falso) |
 | `LND_READONLY_MACAROON_PATH` | ruta del **host** a `readonly.macaroon` del mismo LND que usa ln2oc (el compose lo monta en `/lnd/`; el cert es `LND_TLS_CERT_PATH` y el host `DOCKER_LND_GRPC_HOST`, los mismos de ln2oc) |
@@ -73,7 +73,9 @@ En `.env` (el compose le pasa al contenedor **solo** estas variables, no el `.en
 | `WATCHDOG_LND_CHECK_SECONDS` | 60 (10–3600) |
 | `COMPOSE_PROFILES` | sumar `watchdog` |
 
-Cada usuario permitido tiene que haberle mandado `/start` al bot antes: Telegram no deja que un bot le escriba primero. Si no, el watchdog falla al arrancar (a propósito: un aviso que no llega es peor que un error visible).
+Telegram no deja que un bot le escriba primero, ni a un `@username`: necesita el id numérico, y lo conoce recién cuando le escribís.
+- **Con `@username`**: el primer mensaje que le mandes al bot (por ejemplo `/start`) **ata ese username a tu id** y lo guarda en `WATCHDOG_STATE_FILE` (`/control/watchdog-users.json`). Desde ahí recibís los avisos, aunque después te cambies el username. Un username puede cambiar de dueño: si el mismo username escribe desde otro id, se ignora y se avisa a los demás. Para volver a atarlo (cambiaste de cuenta): `docker compose exec watchdog rm /control/watchdog-users.json`. Hasta el primer mensaje, ese usuario no recibe nada (el log dice "not bound yet").
+- **Con id numérico**: tiene que haberle mandado `/start` al bot antes de levantarlo; si no, el watchdog falla al arrancar (a propósito: un aviso que no llega es peor que un error visible).
 
 ```bash
 # .env: COMPOSE_PROFILES=...,watchdog  TELEGRAM_BOT_TOKEN=...  TELEGRAM_ALLOWED_USERS=...
@@ -81,7 +83,7 @@ docker compose up -d --build ln2oc watchdog     # ln2oc se recrea: suma el volum
 docker compose logs -f watchdog
 ```
 
-Cualquier error que no sea un comando mal escrito (Telegram caído, DB ilegible, un usuario que no hizo `/start`) termina el proceso y docker lo reinicia. LND caído no: eso se avisa y se sigue mirando. El build usa el repo entero como contexto (necesita `proto/`), filtrado por `watchdog/Dockerfile.dockerignore`.
+Cualquier error que no sea un comando mal escrito (Telegram caído, DB ilegible, un id numérico que no hizo `/start`) termina el proceso y docker lo reinicia. LND caído no: eso se avisa y se sigue mirando. El build usa el repo entero como contexto (necesita `proto/`), filtrado por `watchdog/Dockerfile.dockerignore`.
 
 ### Probar con el entorno de pruebas de Telegram
 

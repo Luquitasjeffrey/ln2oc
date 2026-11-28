@@ -64,7 +64,7 @@ ln2oc no arranca mientras no exista el macaroon (la wallet no está creada): fal
 
 ## Watchdog (Telegram)
 
-En `.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `LND_READONLY_MACAROON_PATH` (el `readonly.macaroon` que LND crea junto al `admin.macaroon`, en `data/lnd/data/chain/bitcoin/mainnet/`) y `watchdog` en `COMPOSE_PROFILES`. El watchdog no arranca si el macaroon da algo más que `read`, ni si todavía no existe (wallet sin crear). Mandarle `/start` al bot antes de levantarlo. El HALT vive en el volumen `ln2oc_control` (`LN2OC_CONTROL` para usar un directorio del host, con dueño `APP_UID`).
+En `.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `LND_READONLY_MACAROON_PATH` (el `readonly.macaroon` que LND crea junto al `admin.macaroon`, en `data/lnd/data/chain/bitcoin/mainnet/`) y `watchdog` en `COMPOSE_PROFILES`. El watchdog no arranca si el macaroon da algo más que `read`, ni si todavía no existe (wallet sin crear). `TELEGRAM_ALLOWED_USERS=@LucasJeffreyP2P`: el primer mensaje que le mandes al bot ata el username a tu id (`/control/watchdog-users.json`). El HALT vive en el volumen `ln2oc_control` (`LN2OC_CONTROL` para usar un directorio del host, con dueño `APP_UID`).
 
 ```bash
 docker compose up -d --build ln2oc watchdog

@@ -696,7 +696,7 @@ export default function Operador() {
           <b>Te avisa</b>: swaps creados, pagos entrantes retenidos, payouts (un mensaje por tx, con el txid y cada pago), reembolsos, expirados, <code>MANUAL_REVIEW</code>, ln2oc o LND caídos o sin sincronizar, pagos retenidos más de 30 minutos (<code>WATCHDOG_HELD_ALERT_MINUTES</code>), saldo on-chain gastable bajo (<code>WATCHDOG_LOW_BALANCE_SAT</code>) y reembolsos cuya invoice quedó <code>ACCEPTED</code> (el HTLC del pagador sigue trabado; te pasa el <code>lncli cancelinvoice</code> para resolverlo a mano). Si los montos de un swap no cierran, lo marca.
         </p>
         <p>
-          <b>Comandos</b>: <code>/status</code> (ln2oc, LND, saldo, HALT, totales), <code>/swaps [n]</code>, <code>/swap &lt;id&gt;</code>, <code>/communities</code> (lo adeudado a cada comunidad) y <code>/halt</code>. Solo contesta chats privados de los usuarios de <code>TELEGRAM_ALLOWED_USERS</code>.
+          <b>Comandos</b>: <code>/status</code> (ln2oc, LND, saldo, HALT, totales), <code>/swaps [n]</code>, <code>/swap &lt;id&gt;</code>, <code>/communities</code> (lo adeudado a cada comunidad) y <code>/halt</code>. Solo contesta chats privados de los usuarios de <code>TELEGRAM_ALLOWED_USERS</code> (<code>@usernames</code> o ids; un username queda atado al id de la primera cuenta que le escribe al bot, porque un username puede cambiar de dueño).
         </p>
         <div className="callout">
           <span className="eyebrow">
