@@ -5,6 +5,7 @@ import sys
 
 from ln2oc_watchdog.bot import Watchdog
 from ln2oc_watchdog.config import ConfigError, load
+from ln2oc_watchdog.macaroon import MacaroonError
 
 
 def main() -> None:
@@ -17,7 +18,12 @@ def main() -> None:
     except ConfigError as e:
         logging.critical("Invalid configuration: %s", e)
         sys.exit(2)
-    Watchdog(cfg).run_forever()
+    try:
+        watchdog = Watchdog(cfg)
+    except MacaroonError as e:
+        logging.critical("Refusing to start: the LND macaroon must be read-only (readonly.macaroon): %s", e)
+        sys.exit(2)
+    watchdog.run_forever()
 
 
 if __name__ == "__main__":

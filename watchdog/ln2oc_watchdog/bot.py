@@ -1,19 +1,23 @@
 """The watchdog: one thread, one loop. Long-polls Telegram for commands, then reads the
-DB for new events and checks ln2oc's /healthz, and tells the allowed users.
+DB for new events, checks ln2oc's /healthz and (every WATCHDOG_LND_CHECK_SECONDS) LND,
+and tells the allowed users.
 
-It NEVER moves funds: no LND access at all (no macaroon, no gRPC), the DB is read-only.
-The only thing it can change is creating the HALT file (/halt), which makes ln2oc stop.
+It NEVER moves funds: LND only through a macaroon verified at startup to grant nothing
+but "read" (and only GetInfo / WalletBalance / LookupInvoice), the DB is read-only. The
+only thing it can change is creating the HALT file (/halt), which makes ln2oc stop.
 
 Any error that is not a bad command (Telegram unreachable, DB unreadable...) ends the
 process; docker restarts it and the startup message summarizes the current state."""
 import logging
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 
 from ln2oc_watchdog import format as fmt
 from ln2oc_watchdog.config import Config
 from ln2oc_watchdog.control import halt_info, ln2oc_up, request_halt
 from ln2oc_watchdog.db import ReadOnlyDB
+from ln2oc_watchdog.lnd import LndDown, ReadOnlyLnd
 from ln2oc_watchdog.monitor import Monitor
 from ln2oc_watchdog.telegram import Telegram
 
@@ -22,15 +26,27 @@ logger = logging.getLogger("watchdog")
 HALT_CONFIRM_SECONDS = 120   # a /halt button older than this does nothing
 HALT_EFFECT_SECONDS = 30     # ln2oc must stop answering within this after a HALT
 MAX_SWAPS = 50
+STUCK_REPEAT_SECONDS = 600   # a FAILED swap with its invoice still ACCEPTED is repeated this often
+FAILED_LOOKBACK = timedelta(hours=24)
+FAILED_LIMIT = 200           # FAILED swaps looked up in LND per check
 
 _NOT_SET = object()
 
 
+def _utcnow() -> datetime:
+    """Naive UTC, like the timestamps ln2oc stores."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 class Watchdog:
-    def __init__(self, cfg: Config, tg: Telegram | None = None, clock=time.monotonic):
+    def __init__(self, cfg: Config, tg: Telegram | None = None, clock=time.monotonic, lnd=None, now=_utcnow):
         self.cfg = cfg
         self.tg = tg or Telegram(cfg.api_url, cfg.token, cfg.test_env)
         self.clock = clock
+        self.now = now
+        # Refuses to start with a macaroon that grants anything but "read".
+        self.lnd = lnd or ReadOnlyLnd(cfg.lnd_host, cfg.lnd_macaroon_path, cfg.lnd_tls_cert_path,
+                                      cfg.lnd_tls_server_name)
         self.db = ReadOnlyDB(cfg.db_path)
         self.monitor = Monitor(self.db)
         self.offset: int | None = None
@@ -38,6 +54,13 @@ class Watchdog:
         self.halt = _NOT_SET  # contents of the HALT file last seen (None: no HALT)
         self._halt_nonce: tuple[str, float] | None = None
         self._halted_at: float | None = None
+        self.lnd_state: str | None = None   # "ok" | "unsynced" | "down"
+        self.lnd_detail = ""
+        self.spendable_sat: int | None = None
+        self._low_balance: bool | None = None
+        self._next_lnd_check = 0.0
+        self._held_alerted: set[int] = set()          # bounded: only swaps still held
+        self._stuck_alerted: dict[int, float] = {}    # bounded: FAILED_LIMIT
 
     # ---------------------------------------------------------------- loop
 
@@ -47,7 +70,9 @@ class Watchdog:
                     me.get("username"), me.get("id"), len(self.cfg.allowed_users), self.cfg.test_env)
         self.up = ln2oc_up(self.cfg.ln2oc_url)
         self.halt = halt_info(self.cfg.halt_file)
-        self.broadcast("👁 <b>watchdog arrancó</b> (solo mira, nunca mueve fondos)\n" + self._status())
+        lines = self._lnd_lines()
+        self.broadcast("\n".join(["👁 <b>watchdog arrancó</b> (solo mira, nunca mueve fondos)", self._status(),
+                                  *lines]))
 
     def run_forever(self) -> None:
         self.start()
@@ -83,8 +108,70 @@ class Watchdog:
                              f"(docker compose stop ln2oc)")
                 self._halted_at = None
 
+        lines += self._held_lines()
+        lines += self._lnd_lines()
         for message in fmt.pack(lines):
             self.broadcast(message)
+
+    def _held_lines(self) -> list[str]:
+        """Each payment held longer than WATCHDOG_HELD_ALERT_MINUTES, once."""
+        held = self.db.held_swaps()
+        self._held_alerted &= {s["id"] for s in held}
+        limit = timedelta(minutes=self.cfg.held_alert_minutes)
+        now = self.now()
+        out = []
+        for s in held:
+            age = now - datetime.fromisoformat(str(s["updated_at"]))
+            if s["id"] not in self._held_alerted and age >= limit:
+                self._held_alerted.add(s["id"])
+                out.append(f"⏳ #{s['id']} retenido hace {int(age.total_seconds() // 60)} min "
+                           f"(umbral {self.cfg.held_alert_minutes}): {fmt.sats(s['amount_sat'])} sats. "
+                           f"¿La wallet tiene una tx sin confirmar? (/status)")
+        return out
+
+    def _lnd_lines(self) -> list[str]:
+        """LND up and synced, low on-chain balance, FAILED swaps whose invoice is still
+        ACCEPTED (the payer's HTLC stays stuck). Read-only: reports, never fixes."""
+        if self.clock() < self._next_lnd_check:
+            return []
+        self._next_lnd_check = self.clock() + self.cfg.lnd_check_seconds
+        out = []
+        stuck = None
+        try:
+            snap = self.lnd.snapshot()
+            state, detail = ("ok" if snap.synced else "unsynced"), f"bloque {snap.block_height}"
+            self.spendable_sat = snap.spendable_sat
+            since = (self.now() - FAILED_LOOKBACK).strftime("%Y-%m-%d %H:%M:%S")
+            stuck = [s for s in self.db.recent_failed(since, FAILED_LIMIT)
+                     if self.lnd.invoice_state(s["payment_hash"]) == "ACCEPTED"]
+        except LndDown as e:
+            state, detail = "down", str(e)[:300]
+        if state != self.lnd_state:
+            if self.lnd_state is not None:  # the startup message shows it in the status
+                out.append({"ok": "🟢 LND responde y está sincronizado",
+                            "unsynced": "🟠 LND responde pero NO está sincronizado",
+                            "down": f"🔴 LND no responde: {fmt.code(detail)}"}[state])
+            self.lnd_state = state
+        self.lnd_detail = detail
+
+        if state != "down" and self.cfg.low_balance_sat:
+            low = self.spendable_sat < self.cfg.low_balance_sat
+            if low != self._low_balance and (low or self._low_balance is not None):
+                out.append(f"🪫 Saldo on-chain gastable bajo: {fmt.sats(self.spendable_sat)} sats "
+                           f"(umbral {fmt.sats(self.cfg.low_balance_sat)}). Reponer a mano." if low else
+                           f"🔋 Saldo on-chain repuesto: {fmt.sats(self.spendable_sat)} sats")
+            self._low_balance = low
+
+        if stuck is not None:
+            ids = {s["id"] for s in stuck}
+            self._stuck_alerted = {k: v for k, v in self._stuck_alerted.items() if k in ids}
+            for s in stuck:
+                last = self._stuck_alerted.get(s["id"])
+                if last is None or self.clock() - last >= STUCK_REPEAT_SECONDS:
+                    self._stuck_alerted[s["id"]] = self.clock()
+                    out.append(f"⚠️ #{s['id']} FAILED con la invoice ACCEPTED: el HTLC del pagador sigue trabado. "
+                               f"Cancelala a mano: {fmt.code('lncli cancelinvoice ' + s['payment_hash'])}")
+        return out
 
     def broadcast(self, text: str) -> None:
         for user_id in sorted(self.cfg.allowed_users):
@@ -170,4 +257,5 @@ class Watchdog:
 
     def _status(self) -> str:
         halt = halt_info(self.cfg.halt_file)
-        return fmt.status_text(self.up, halt, self.db.status_totals(), self.db.open_swaps(), self.db.last_payout())
+        return fmt.status_text(self.up, halt, self.db.status_totals(), self.db.open_swaps(), self.db.last_payout(),
+                               self.lnd_state, self.lnd_detail, self.spendable_sat)

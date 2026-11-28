@@ -158,6 +158,27 @@ def _now():
     return datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
 
 
+class FakeLnd:
+    """Stands in for ReadOnlyLnd."""
+
+    def __init__(self):
+        from ln2oc_watchdog.lnd import LndSnapshot
+        self.snap = LndSnapshot(synced=True, block_height=100, spendable_sat=1_000_000)
+        self.down = False
+        self.invoices: dict[str, str] = {}  # payment_hash -> state; default CANCELED
+        self.lookups = 0
+
+    def snapshot(self):
+        from ln2oc_watchdog.lnd import LndDown
+        if self.down:
+            raise LndDown("UNAVAILABLE: connection refused")
+        return self.snap
+
+    def invoice_state(self, payment_hash):
+        self.lookups += 1
+        return self.invoices.get(payment_hash, "CANCELED")
+
+
 class Clock:
     def __init__(self):
         self.t = 1000.0
@@ -201,8 +222,13 @@ def clock():
 
 
 @pytest.fixture
-def bot(cfg, tg, clock):
+def lnd():
+    return FakeLnd()
+
+
+@pytest.fixture
+def bot(cfg, tg, clock, lnd):
     from ln2oc_watchdog.bot import Watchdog
-    w = Watchdog(cfg, clock=clock)
+    w = Watchdog(cfg, clock=clock, lnd=lnd)
     w.start()
     return w

@@ -71,6 +71,7 @@ Un proveedor Lightning (exchange como un nodo de Mostro, wallet, sistema de pago
 - Boltz está caído (desde agosto de 2026); no contarlo como opción de reposición.
 - Errores LNURL: **códigos HTTP normales** (400/503/502/500) con `{"status":"ERROR","reason":...}` en el cuerpo, no HTTP 200 (decisión del usuario, aunque LUD-01 diga que el código no importa).
 - Monto cobrado ≠ monto del swap, **de menos o de más** → fatal (`MANUAL_REVIEW` + halt), nada liquidado; el remedio es cancelar la invoice a mano (el pagador recupera todo). Aunque BOLT 4 permite sobrepagar hasta 2× (p. ej. shadow routing de CLN), el usuario prefiere enterarse de forma notoria a que nadie pierda un sat (decisión del usuario).
+- Watchdog: habla con LND **solo con `readonly.macaroon`** (aprobado por el usuario), verificado al arrancar con un parser estricto; con cualquier permission que no sea `read`, no arranca. Avisa, nunca resuelve: ni cancela invoices ni frena nada salvo el `/halt` explícito.
 - Lightning Address: **solo direcciones bech32** (`bc1q…`, `bc1p…`) para swaps nuevos; las legacy no, porque LUD-16 exige minúsculas (decisión del usuario).
 
 ## Estructura
@@ -87,7 +88,7 @@ Un proveedor Lightning (exchange como un nodo de Mostro, wallet, sistema de pago
 | `app/fees.py` | Tasa de minería (sat/kw → sat/vB) y `calculate_gross` (enteros, basis points). No hay tamaño de tx fijo: la minería sale de la tx real |
 | `app/halt.py` | `FatalSwapError` (uno o varios swaps), `halt_process` |
 | `app/info.py` | `GET /` → redirect a `FRONTEND_URL`; `GET /api/info` (parámetros de la instancia, commit) |
-| `watchdog/` | Bot de Telegram (servicio `watchdog`, perfil `watchdog`): avisa swaps creados, pagos entrantes/salientes, `MANUAL_REVIEW` y caídas; `/status`, `/swaps`, `/swap`, `/communities` y `/halt`. **No mueve fondos**: sin acceso a LND, DB de solo lectura, sin dependencias. Solo escribe `/control/HALT`. Ver `watchdog/README.md` |
+| `watchdog/` | Bot de Telegram (servicio `watchdog`, perfil `watchdog`): avisa swaps creados, pagos entrantes/salientes, retenidos de más (`WATCHDOG_HELD_ALERT_MINUTES`, 30), `MANUAL_REVIEW`, caídas de ln2oc y de LND, saldo on-chain bajo y `FAILED` con la invoice `ACCEPTED`; `/status`, `/swaps`, `/swap`, `/communities` y `/halt`. **No mueve fondos**: DB de solo lectura y LND solo con `readonly.macaroon`, verificado al arrancar (no arranca si alguna permission no es `read`). Solo escribe `/control/HALT`. Ver `watchdog/README.md` |
 | `web/` | Sitio estático React + Vite, servido por su propio nginx: el sitio (`/`, usuarios y comunidades) y las docs (`/docs/`, con diagramas de secuencia), separados. Ver `web/CLAUDE.md` y README |
 | `app/main.py` | Arranque: lock, schema, MANUAL_REVIEW, red de LND, worker |
 | `app/config.py` | Settings con validación (falla al arrancar si algo está fuera de rango) |
@@ -128,21 +129,21 @@ Artifact maestro "ln2oc": https://claude.ai/artifact/6LgQxcXLa1o3efcnLxiFkx (pá
 
 **Decidido y sin implementar**
 3. Macaroon con permisos mínimos (diferido por el usuario).
-15. **Watcher de `FAILED` con la invoice `ACCEPTED`.** `_cancel_swap` guarda `FAILED` y después cancela: si el proceso muere entre los dos pasos, la invoice queda `ACCEPTED` sin que nadie la mire y el HTLC del pagador queda trabado hasta que LND la cancela cerca del CLTV (no se pierden fondos). El watcher revisa los `FAILED` recientes y, si alguno tiene la invoice `ACCEPTED`, loguea un warning en cada vuelta (que moleste, que no se quede callado). **No toca nada**: ni cancela ni frena el proceso; el remedio es manual (`lncli cancelinvoice`). Va con las alertas (6).
+15. **Watcher de `FAILED` con la invoice `ACCEPTED`.** Hecho en el watchdog: los `FAILED` de las últimas 24 h con la invoice `ACCEPTED` se avisan por Telegram cada 10 min (no en el log de ln2oc). `_cancel_swap` guarda `FAILED` y después cancela: si el proceso muere entre los dos pasos, la invoice queda `ACCEPTED` sin que nadie la mire y el HTLC del pagador queda trabado hasta que LND la cancela cerca del CLTV (no se pierden fondos). El watcher revisa los `FAILED` recientes y, si alguno tiene la invoice `ACCEPTED`, loguea un warning en cada vuelta (que moleste, que no se quede callado). **No toca nada**: ni cancela ni frena el proceso; el remedio es manual (`lncli cancelinvoice`). Va con las alertas (6).
 
 **El artifact lo promete y el código no lo cumple del todo**
 4. **`description_hash` en la hold invoice: ya no es obligatorio.** LUD-06 sacó el requisito (lnurl/luds PR #234, mergeado en mayo de 2026). Phoenix y BlueWallet no lo exigen; ZEUS solo rechaza si la invoice trae un `h` que no coincide, y una invoice sin `h` la acepta. Hoy mandamos `memo` sin `h`. Agregarlo (sha256 de la metadata exacta, en `AddHoldInvoice.description_hash`) solo ayudaría con wallets viejas. Baja prioridad; confirmarlo en la prueba de testnet4 (9).
 5. **`minSendable` dinámico** según el fee del momento (hoy fijo en `MIN_SWAP_SAT`; un monto que no cubre minería + dust recién se detecta con el pago retenido y se reembolsa).
 
 **Antes de mainnet**
-6. Alertas activas (halt, MANUAL_REVIEW, LND sin responder). En parte hecho: el watchdog avisa `MANUAL_REVIEW` y ln2oc caído (`/healthz`); falta LND sin responder (el watchdog no habla con LND) y crear el bot real.
+6. Alertas activas (halt, MANUAL_REVIEW, LND sin responder). Hecho en el watchdog (Telegram): `MANUAL_REVIEW`, ln2oc caído (`/healthz`, también cuando frena por un halt), LND sin responder o sin sincronizar, pagos retenidos de más. Falta crear el bot real.
 7. Backup continuo de la SQLite (preimages, raw tx) y SCB de LND.
 8. Tope de payouts por hora/día y kill switch manual.
 9. Prueba en testnet4 con wallets reales. Preparada: `BITCOIN_NETWORK=testnet4`, guía en `docs/testnet4.md`, `.env.testnet4.example` y `scripts/lnaddr_pay.py` (paga una Lightning Address como una wallet, contra el dominio real). Falta: nodos, dominio con HTTPS y la prueba en sí. No se confirmó ninguna wallet móvil que pague Lightning Address en testnet4 (candidata: ZEUS remoto contra el LND pagador). Signet no está soportado.
 
 **Operativo**
 10. Nodo (hecho: servicio `lnd` del compose, ver `docs/prod.md`; falta crear la wallet y fondearlo) y dominio dedicados. Dominio y HTTPS hechos: túnel de Cloudflare `ln2oc` (servicio `cloudflared`, perfil `tunnel`). Hoy el túnel lo corre el compose de **dev (regtest)**: `https://ln2oc.com` sirve regtest hasta pasarlo a prod (un solo conector a la vez, ver `docs/prod.md`).
-11. Aviso cuando el saldo on-chain gastable baja de un umbral (la reposición en sí es manual).
+11. Aviso cuando el saldo on-chain gastable baja de un umbral (la reposición en sí es manual). Hecho en el watchdog (`WATCHDOG_LOW_BALANCE_SAT`).
 
 
 **Para charlar**

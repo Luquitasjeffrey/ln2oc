@@ -62,6 +62,16 @@ class ReadOnlyDB:
         marks = ",".join("?" * len(TERMINAL))
         return self._all(_SELECT_SWAP + f"WHERE s.status NOT IN ({marks}) ORDER BY s.id", TERMINAL)
 
+    def held_swaps(self) -> list[dict]:
+        """INVOICE_HOLD swaps (at most MAX_PENDING_SWAPS). updated_at = when the payment was
+        held: the worker does not touch a held swap until it pays or refunds it."""
+        return self._all("SELECT id, amount_sat, updated_at FROM swaps WHERE status = 'INVOICE_HOLD' ORDER BY id")
+
+    def recent_failed(self, since: str, limit: int) -> list[dict]:
+        """FAILED (refunded) swaps updated since `since` (UTC, the DB's format)."""
+        return self._all("SELECT id, payment_hash, updated_at FROM swaps WHERE status = 'FAILED' AND updated_at >= ? "
+                         "ORDER BY id DESC LIMIT ?", (since, limit))
+
     # ---------------------------------------------------------------- commands
 
     def swap(self, swap_id: int) -> dict | None:

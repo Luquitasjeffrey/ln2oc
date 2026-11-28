@@ -117,7 +117,8 @@ services:
   # escribe es el archivo de HALT en el volumen de control. Ver watchdog/README.md.
   watchdog:
     build:
-      context: ./watchdog
+      context: .
+      dockerfile: watchdog/Dockerfile
       args:
         APP_UID: ${APP_UID:-1000}
     profiles: ["watchdog"]
@@ -132,10 +133,32 @@ services:
       - WATCHDOG_DB_PATH=/data/ln2oc.db
       - WATCHDOG_HALT_FILE=/control/HALT
       - WATCHDOG_LN2OC_URL=http://ln2oc:8000
+      - WATCHDOG_HELD_ALERT_MINUTES=${WATCHDOG_HELD_ALERT_MINUTES:-30}
+      - WATCHDOG_LND_CHECK_SECONDS=${WATCHDOG_LND_CHECK_SECONDS:-60}
+      - WATCHDOG_LOW_BALANCE_SAT=${WATCHDOG_LOW_BALANCE_SAT:-200000}
+      # Same LND as ln2oc, but with readonly.macaroon (checked at startup: only "read").
+      - WATCHDOG_LND_GRPC_HOST=${DOCKER_LND_GRPC_HOST:-host.docker.internal:10001}
+      - WATCHDOG_LND_TLS_SERVER_NAME=${DOCKER_LND_TLS_SERVER_NAME:-}
+      - WATCHDOG_LND_MACAROON_PATH=/lnd/readonly.macaroon
+      - WATCHDOG_LND_TLS_CERT_PATH=/lnd/tls.cert
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     volumes:
       - ${LN2OC_DATA:-ln2oc_data}:/data:ro
       - ${LN2OC_CONTROL:-ln2oc_control}:/control
+      - type: bind
+        source: ${LND_READONLY_MACAROON_PATH:-/home/lucas/.polar/networks/3/volumes/lnd/Kross/data/chain/bitcoin/regtest/readonly.macaroon}
+        target: /lnd/readonly.macaroon
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LND_TLS_CERT_PATH:-/home/lucas/.polar/networks/3/volumes/lnd/Kross/tls.cert}
+        target: /lnd/tls.cert
+        read_only: true
+        bind:
+          create_host_path: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 volumes:
   ln2oc_data:

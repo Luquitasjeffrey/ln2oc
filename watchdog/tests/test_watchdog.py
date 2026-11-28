@@ -41,13 +41,13 @@ def test_refuses_db_with_another_schema(cfg, tmp_path):
     path = tmp_path / "other.db"
     sqlite3.connect(path).execute("CREATE TABLE swaps (id INTEGER)")
     with pytest.raises(Exception, match="lacks columns"):
-        Watchdog(cfg.__class__(**{**cfg.__dict__, "db_path": str(path)}))
+        Watchdog(cfg.__class__(**{**cfg.__dict__, "db_path": str(path)}), lnd=object())
 
 
 def test_missing_db_is_not_created(cfg, tmp_path):
     path = tmp_path / "nope.db"
     with pytest.raises(sqlite3.OperationalError):
-        Watchdog(cfg.__class__(**{**cfg.__dict__, "db_path": str(path)}))
+        Watchdog(cfg.__class__(**{**cfg.__dict__, "db_path": str(path)}), lnd=object())
     assert not path.exists()
 
 

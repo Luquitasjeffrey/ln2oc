@@ -1,0 +1,8 @@
+# Context is the repo root: send only what the watchdog image needs.
+*
+!proto/
+!watchdog/gen_protos.sh
+!watchdog/requirements.txt
+!watchdog/ln2oc_watchdog/
+watchdog/ln2oc_watchdog/lnrpc/
+**/__pycache__

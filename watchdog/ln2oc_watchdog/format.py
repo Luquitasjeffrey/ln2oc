@@ -161,8 +161,13 @@ def communities_text(rows: list[dict]) -> str:
 
 
 def status_text(up: bool | None, halt: str | None, totals: list[dict], open_swaps: list[dict],
-                last_payout: dict | None) -> str:
+                last_payout: dict | None, lnd_state: str | None = None, lnd_detail: str = "",
+                spendable_sat: int | None = None) -> str:
+    lnd = {"ok": f"🟢 sincronizado ({escape(lnd_detail)})", "unsynced": f"🟠 NO sincronizado ({escape(lnd_detail)})",
+           "down": f"🔴 NO responde: {code(lnd_detail)}"}.get(lnd_state, "❔ sin chequear")
     lines = [f"ln2oc: {'🟢 responde' if up else '🔴 NO responde' if up is False else '❔ sin chequear'}",
+             f"LND: {lnd}" + (f" · saldo on-chain gastable {sats(spendable_sat)} sats"
+                              if spendable_sat is not None and lnd_state != "down" else ""),
              f"HALT manual: {'🔴 SÍ ' + code(halt.strip()) if halt is not None else 'no'}"]
     if totals:
         lines.append("Swaps: " + ", ".join(f"{t['status']} {t['n']} ({sats(t['amount_sat'])} sats)"

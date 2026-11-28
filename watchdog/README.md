@@ -2,12 +2,12 @@
 
 Bot de Telegram que **mira** una instancia de ln2oc y le avisa al operador. **No mueve fondos, ni puede**:
 
-- No tiene acceso a LND: ni macaroon, ni cert, ni gRPC.
+- A LND entra **solo con `readonly.macaroon`**, y lo verifica al arrancar: decodifica el macaroon (formato binario v2 y el identifier de LND) y **no arranca** si alguna permission no es `read`, o si no lo entiende del todo (`ln2oc_watchdog/macaroon.py`). Con el `admin.macaroon` se niega. Aunque el código tuviera un bug, LND rechazaría cualquier escritura. Usa solo `GetInfo`, `WalletBalance` y `LookupInvoice`, con TLS verificado (falla cerrado).
 - Ve la SQLite de ln2oc **de solo lectura** (volumen montado `:ro` y `mode=ro`). No lee la preimage, la raw tx, la invoice ni el `contact` de las comunidades: esas columnas ni se seleccionan.
 - Lo único que escribe es el archivo de **HALT** (`/control/HALT`) en un volumen aparte, que ln2oc monta de solo lectura.
 - No resuelve nada: informa y ofrece el botón rojo. Lo demás es manual.
 
-Solo stdlib de Python 3.12 (sin dependencias). Un hilo, un loop: long-poll de Telegram (`WATCHDOG_POLL_SECONDS`, 5 s), lectura de la DB y `GET /healthz` de ln2oc.
+Python 3.12; dependencias: solo `grpcio` y `protobuf` (para LND, stubs de `proto/lightning.proto` generados en el build). Un hilo, un loop: long-poll de Telegram (`WATCHDOG_POLL_SECONDS`, 5 s), lectura de la DB, `GET /healthz` de ln2oc y, cada `WATCHDOG_LND_CHECK_SECONDS` (60 s), LND.
 
 ## Qué avisa
 
@@ -24,6 +24,10 @@ A todos los `TELEGRAM_ALLOWED_USERS`, en un mensaje por vuelta (como mucho 5; si
 | Otro cambio (p. ej. resuelto a mano) | ✏️ estado viejo → nuevo |
 | ln2oc deja de responder / vuelve | 🔴 / 🟢 (`/healthz`) |
 | Aparece o se borra el HALT | 🔴 / 🟢 |
+| Pago retenido más de `WATCHDOG_HELD_ALERT_MINUTES` (30) | ⏳ una vez por swap (p. ej. la wallet trabada con una tx sin confirmar, TODO 14) |
+| LND no responde / no sincronizado / vuelve | 🔴 / 🟠 / 🟢 |
+| Saldo on-chain gastable por debajo de `WATCHDOG_LOW_BALANCE_SAT` (200.000; 0 = apagado) y cuando se repone | 🪫 / 🔋 (confirmado − reserva de anchors, como el worker) |
+| Un `FAILED` de las últimas 24 h con la invoice todavía `ACCEPTED` | ⚠️ cada 10 min mientras siga, con el `lncli cancelinvoice <hash>` para resolverlo a mano. No cancela nada |
 
 Marca con ⚠️ si los montos no cierran (`monto ≠ gross + comisiones`, `payout + minería ≠ gross`). Al arrancar manda un resumen del estado (si se reinicia, lo que pasó mientras estaba caído no se avisa evento por evento: queda en el resumen).
 
@@ -31,7 +35,7 @@ Marca con ⚠️ si los montos no cierran (`monto ≠ gross + comisiones`, `payo
 
 | Comando | Qué hace |
 |---|---|
-| `/status` | ln2oc responde o no, HALT, totales por estado, retenidos, `MANUAL_REVIEW`, último payout |
+| `/status` | ln2oc responde o no, LND (sincronizado, bloque, saldo gastable), HALT, totales por estado, retenidos, `MANUAL_REVIEW`, último payout |
 | `/swaps [n]` | últimos n swaps (10; máx. 50) |
 | `/swap <id>` | detalle: montos, reparto de la comisión, payout, txid, payment_hash, error |
 | `/communities` | por comunidad: adeudado (= ganado en `SUCCESS` − pagado, igual que `app/community.py`), ganado, pagado |
@@ -63,6 +67,10 @@ En `.env` (el compose le pasa al contenedor **solo** estas variables, no el `.en
 | `TELEGRAM_ALLOWED_USERS` | ids numéricos de Telegram separados por coma (obligatorio). Para saber el tuyo: @userinfobot, o mandale algo al bot y mirá el log |
 | `TELEGRAM_TEST_ENV` | `1` = [entorno de pruebas de Telegram](https://core.telegram.org/bots/features#testing-your-bot) (`/bot<token>/test/…`) |
 | `TELEGRAM_API_URL` | por defecto `https://api.telegram.org` (los tests apuntan a un servidor falso) |
+| `LND_READONLY_MACAROON_PATH` | ruta del **host** a `readonly.macaroon` del mismo LND que usa ln2oc (el compose lo monta en `/lnd/`; el cert es `LND_TLS_CERT_PATH` y el host `DOCKER_LND_GRPC_HOST`, los mismos de ln2oc) |
+| `WATCHDOG_HELD_ALERT_MINUTES` | 30 (1–1440): hasta 30 min retenido es esperable si los bloques salen lentos |
+| `WATCHDOG_LOW_BALANCE_SAT` | 200.000; 0 = sin aviso |
+| `WATCHDOG_LND_CHECK_SECONDS` | 60 (10–3600) |
 | `COMPOSE_PROFILES` | sumar `watchdog` |
 
 Cada usuario permitido tiene que haberle mandado `/start` al bot antes: Telegram no deja que un bot le escriba primero. Si no, el watchdog falla al arrancar (a propósito: un aviso que no llega es peor que un error visible).
@@ -73,7 +81,7 @@ docker compose up -d --build ln2oc watchdog     # ln2oc se recrea: suma el volum
 docker compose logs -f watchdog
 ```
 
-Cualquier error que no sea un comando mal escrito (Telegram caído, DB ilegible, un usuario que no hizo `/start`) termina el proceso y docker lo reinicia.
+Cualquier error que no sea un comando mal escrito (Telegram caído, DB ilegible, un usuario que no hizo `/start`) termina el proceso y docker lo reinicia. LND caído no: eso se avisa y se sigue mirando. El build usa el repo entero como contexto (necesita `proto/`), filtrado por `watchdog/Dockerfile.dockerignore`.
 
 ### Probar con el entorno de pruebas de Telegram
 
@@ -81,7 +89,7 @@ Telegram tiene servidores de prueba separados de los reales, con sus propias cue
 
 ## Tests
 
-No necesitan Telegram ni Polar: levantan un servidor falso de la Bot API y un `/healthz` falso, y arman la DB con los modelos reales de ln2oc (`app.models`), así el SQL del watchdog se prueba contra el schema real.
+No necesitan Telegram: levantan un servidor falso de la Bot API, un `/healthz` falso y un LND falso, y arman la DB con los modelos reales de ln2oc (`app.models`), así el SQL del watchdog se prueba contra el schema real. Con Polar presente, además: los macaroons reales de Kross (`readonly` pasa; `admin`, `invoice` y `walletkit` no) y `GetInfo`/`WalletBalance`/`LookupInvoice` contra Kross con el readonly. Para correrlos en el host hacen falta los stubs: `PYTHON=../.venv/bin/python ./gen_protos.sh`.
 
 ```bash
 cd watchdog && ../.venv/bin/python -m pytest tests -q -p no:cacheprovider
@@ -93,5 +101,8 @@ cd watchdog && ../.venv/bin/python -m pytest tests -q -p no:cacheprovider
 | `ln2oc_watchdog/monitor.py` | diferencias entre lecturas → eventos (memoria acotada: solo swaps no terminales) |
 | `ln2oc_watchdog/db.py` | consultas de solo lectura; verifica al arrancar las columnas que usa |
 | `ln2oc_watchdog/control.py` | crear el HALT y `GET /healthz` |
+| `ln2oc_watchdog/lnd.py` | cliente gRPC de solo lectura (`GetInfo`, `WalletBalance`, `LookupInvoice`) |
+| `ln2oc_watchdog/macaroon.py` | parser estricto del macaroon: solo permissions `read` |
+| `gen_protos.sh` | stubs de `lightning.proto` en `ln2oc_watchdog/lnrpc/` (no versionado) |
 | `ln2oc_watchdog/telegram.py` | cliente mínimo de la Bot API (`urllib`) |
 | `ln2oc_watchdog/format.py` | textos |

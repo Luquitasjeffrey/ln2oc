@@ -18,6 +18,13 @@ class Config:
     halt_file: str        # /halt creates it; ln2oc stops while it exists
     ln2oc_url: str        # base URL of the ln2oc API (GET /healthz)
     poll_seconds: int     # long-poll timeout of getUpdates = pace of the DB checks
+    held_alert_minutes: int  # a payment held longer than this is reported (once)
+    lnd_host: str
+    lnd_macaroon_path: str   # must be read-only (checked at startup)
+    lnd_tls_cert_path: str
+    lnd_tls_server_name: str | None
+    lnd_check_seconds: int   # pace of the LND checks
+    low_balance_sat: int     # spendable on-chain balance below this is reported (0: off)
 
 
 _TOKEN_RE = re.compile(r"\d+:[A-Za-z0-9_-]{20,}")
@@ -57,9 +64,26 @@ def load(env=os.environ) -> Config:
     if not poll.isdigit() or not (1 <= int(poll) <= 60):
         errors.append("WATCHDOG_POLL_SECONDS must be an integer in [1, 60]")
 
+    def _int(name: str, default: int, lo: int, hi: int) -> int:
+        raw = env.get(name, str(default)).strip()
+        if not raw.isdigit() or not (lo <= int(raw) <= hi):
+            errors.append(f"{name} must be an integer in [{lo}, {hi}]")
+            return default
+        return int(raw)
+
+    held_alert = _int("WATCHDOG_HELD_ALERT_MINUTES", 30, 1, 1440)
+    lnd_check = _int("WATCHDOG_LND_CHECK_SECONDS", 60, 10, 3600)
+    low_balance = _int("WATCHDOG_LOW_BALANCE_SAT", 200_000, 0, 21_000_000 * 100_000_000)
+
     halt_file = env.get("WATCHDOG_HALT_FILE", "/control/HALT")
     db_path = env.get("WATCHDOG_DB_PATH", "/data/ln2oc.db")
     if errors:
         raise ConfigError("; ".join(errors))
     return Config(token=token, allowed_users=frozenset(users), api_url=api_url, test_env=test_env == "1",
-                  db_path=db_path, halt_file=halt_file, ln2oc_url=ln2oc_url, poll_seconds=int(poll))
+                  db_path=db_path, halt_file=halt_file, ln2oc_url=ln2oc_url, poll_seconds=int(poll),
+                  held_alert_minutes=held_alert,
+                  lnd_host=env.get("WATCHDOG_LND_GRPC_HOST", "lnd:10009"),
+                  lnd_macaroon_path=env.get("WATCHDOG_LND_MACAROON_PATH", "/lnd/readonly.macaroon"),
+                  lnd_tls_cert_path=env.get("WATCHDOG_LND_TLS_CERT_PATH", "/lnd/tls.cert"),
+                  lnd_tls_server_name=env.get("WATCHDOG_LND_TLS_SERVER_NAME", "").strip() or None,
+                  lnd_check_seconds=lnd_check, low_balance_sat=low_balance)

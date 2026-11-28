@@ -1,0 +1,69 @@
+"""Read-only LND client: GetInfo, WalletBalance, LookupInvoice. Nothing else.
+
+Refuses to be built unless the macaroon only grants "read" (ln2oc_watchdog.macaroon),
+so even a bug here could not move funds: LND would reject any write. TLS is always
+verified against LND's cert (fails closed)."""
+import os
+from dataclasses import dataclass
+
+import grpc
+
+from ln2oc_watchdog.macaroon import require_read_only
+
+
+class LndDown(Exception):
+    """LND did not answer, or answered with an error."""
+
+
+@dataclass
+class LndSnapshot:
+    synced: bool
+    block_height: int
+    spendable_sat: int
+
+
+class _MacaroonAuth(grpc.AuthMetadataPlugin):
+    def __init__(self, macaroon_hex: str):
+        self._macaroon_hex = macaroon_hex
+
+    def __call__(self, context, callback):
+        callback((("macaroon", self._macaroon_hex),), None)
+
+
+class ReadOnlyLnd:
+    def __init__(self, host: str, macaroon_path: str, tls_cert_path: str, tls_server_name: str | None = None,
+                 timeout: float = 10.0):
+        from ln2oc_watchdog.lnrpc import lightning_pb2 as ln
+        from ln2oc_watchdog.lnrpc import lightning_pb2_grpc as ln_grpc
+        self._ln = ln
+        for path in (macaroon_path, tls_cert_path):
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f"LND file not found: {path}")
+        with open(macaroon_path, "rb") as f:
+            macaroon = f.read()
+        self.permissions = require_read_only(macaroon)
+        with open(tls_cert_path, "rb") as f:
+            cert = f.read()
+        creds = grpc.composite_channel_credentials(
+            grpc.ssl_channel_credentials(root_certificates=cert),
+            grpc.metadata_call_credentials(_MacaroonAuth(macaroon.hex())))
+        options = [("grpc.ssl_target_name_override", tls_server_name)] if tls_server_name else []
+        self._stub = ln_grpc.LightningStub(grpc.secure_channel(host, creds, options=options))
+        self.timeout = timeout
+
+    def _call(self, method, request):
+        try:
+            return method(request, timeout=self.timeout)
+        except grpc.RpcError as e:
+            raise LndDown(f"{e.code().name}: {e.details()}") from None
+
+    def snapshot(self) -> LndSnapshot:
+        info = self._call(self._stub.GetInfo, self._ln.GetInfoRequest())
+        bal = self._call(self._stub.WalletBalance, self._ln.WalletBalanceRequest())
+        return LndSnapshot(synced=bool(info.synced_to_chain), block_height=int(info.block_height),
+                           spendable_sat=int(bal.confirmed_balance) - int(bal.reserved_balance_anchor_chan))
+
+    def invoice_state(self, payment_hash_hex: str) -> str:
+        """OPEN / SETTLED / CANCELED / ACCEPTED."""
+        inv = self._call(self._stub.LookupInvoice, self._ln.PaymentHash(r_hash=bytes.fromhex(payment_hash_hex)))
+        return self._ln.Invoice.InvoiceState.Name(inv.state)
