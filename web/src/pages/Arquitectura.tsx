@@ -222,6 +222,14 @@ export default function Arquitectura() {
           </figcaption>
         </figure>
       </section>
+      <section className="read" aria-labelledby="h-wd">
+        <h2 id="h-wd">
+          Afuera del proceso: el watchdog
+        </h2>
+        <p>
+          El bot de Telegram (<code>watchdog/</code>) es otro contenedor y no forma parte del proceso que mueve plata. Lee la SQLite de solo lectura, le pregunta a LND con un macaroon que verifica al arrancar (solo permissions <code>read</code>: <code>GetInfo</code>, <code>WalletBalance</code> y <code>LookupInvoice</code>) y mira el <code>/healthz</code> del API. Su única escritura es el archivo de HALT, en un volumen de control que ln2oc monta de solo lectura. El worker revisa ese archivo entre vueltas: si existe, termina el proceso sin cortar un payout, y el servicio no arranca mientras siga ahí.
+        </p>
+      </section>
       <section aria-labelledby="h-sm">
         <h2 id="h-sm" className="read">
           La máquina de estados
@@ -373,7 +381,7 @@ export default function Arquitectura() {
               <code>
                 MANUAL_REVIEW
               </code>
-              {" "}y el proceso no vuelve a arrancar hasta que alguien lo revise. Una caída es preferible a una pérdida.
+              {" "}y el proceso no vuelve a arrancar hasta que alguien lo revise. Una caída es preferible a una pérdida. Lo mismo con el HALT manual: si el operador aprieta el botón rojo del watchdog, el servicio frena y no arranca hasta que se borre el archivo.
             </span>
           </li>
         </ol>
@@ -497,6 +505,14 @@ export default function Arquitectura() {
                 </td>
                 <td>
                   Arranque: lock de proceso, schema, chequeo de red de LND, swaps en revisión, y start del worker.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  watchdog/
+                </td>
+                <td>
+                  Bot de Telegram en su propio contenedor: avisa y ofrece /halt. Solo lectura sobre la DB y LND (readonly.macaroon verificado); su única escritura es el archivo de HALT.
                 </td>
               </tr>
               <tr>

@@ -674,6 +674,40 @@ export default function Operador() {
           </li>
         </ol>
       </section>
+      <section className="read" aria-labelledby="h-watchdog">
+        <h2 id="h-watchdog">
+          El watchdog: avisos y botón rojo
+        </h2>
+        <p>
+          Un bot de Telegram que corre al lado, como otro servicio del compose (perfil <code>watchdog</code>). Te avisa lo que pasa y te deja frenar todo con un botón. <b>No mueve fondos, ni puede</b>, y no resuelve nada: informa, y lo demás lo hacés vos.
+        </p>
+        <ul>
+          <li>
+            Lee la base de ln2oc <b>de solo lectura</b>, sin tocar las preimages, las tx firmadas ni el contacto de las comunidades.
+          </li>
+          <li>
+            A LND entra solo con <code>readonly.macaroon</code>. Al arrancar lo decodifica y, si alguna permission no es <code>read</code> (por ejemplo, si le pasás el <code>admin.macaroon</code>), no arranca.
+          </li>
+          <li>
+            Lo único que escribe es el archivo de HALT, en un volumen que ln2oc monta de solo lectura.
+          </li>
+        </ul>
+        <p>
+          <b>Te avisa</b>: swaps creados, pagos entrantes retenidos, payouts (un mensaje por tx, con el txid y cada pago), reembolsos, expirados, <code>MANUAL_REVIEW</code>, ln2oc o LND caídos o sin sincronizar, pagos retenidos más de 30 minutos (<code>WATCHDOG_HELD_ALERT_MINUTES</code>), saldo on-chain gastable bajo (<code>WATCHDOG_LOW_BALANCE_SAT</code>) y reembolsos cuya invoice quedó <code>ACCEPTED</code> (el HTLC del pagador sigue trabado; te pasa el <code>lncli cancelinvoice</code> para resolverlo a mano). Si los montos de un swap no cierran, lo marca.
+        </p>
+        <p>
+          <b>Comandos</b>: <code>/status</code> (ln2oc, LND, saldo, HALT, totales), <code>/swaps [n]</code>, <code>/swap &lt;id&gt;</code>, <code>/communities</code> (lo adeudado a cada comunidad) y <code>/halt</code>. Solo contesta chats privados de los usuarios de <code>TELEGRAM_ALLOWED_USERS</code>.
+        </p>
+        <div className="callout">
+          <span className="eyebrow">
+            /halt
+          </span>
+          <p>
+            Pide confirmación con un botón rojo, que vence a los dos minutos. Al confirmarlo se crea el archivo de HALT. El worker lo mira <b>entre vueltas</b>, nunca a mitad de un payout, y termina el proceso. Mientras el archivo exista, ln2oc no vuelve a arrancar, igual que con un <code>MANUAL_REVIEW</code>. El bot te confirma cuando ln2oc dejó de responder, o te avisa si sigue respondiendo a los 30 segundos.
+          </p>
+        </div>
+        <pre><span className="c">{"# .env: TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS, LND_READONLY_MACAROON_PATH y \"watchdog\" en COMPOSE_PROFILES"}</span>{"\ndocker compose up -d --build ln2oc watchdog\n"}<span className="c">{"# levantar un HALT, después de revisar todo"}</span>{"\ndocker compose exec watchdog rm /control/HALT"}</pre>
+      </section>
       <section className="read" aria-labelledby="h-review">
         <h2 id="h-review">
           Cuando el servicio se frena solo
@@ -718,13 +752,13 @@ export default function Operador() {
             Un macaroon con permisos mínimos en lugar del admin.
           </li>
           <li>
-            Alertas activas cuando el servicio se frena o LND no responde: hoy solo quedan en los logs.
+            Crear el bot de Telegram del <a href="#h-watchdog">watchdog</a>: las alertas ya están, falta el bot real.
           </li>
           <li>
             Backup continuo de la SQLite, que guarda los preimages y las tx firmadas, y backup de canales de LND (SCB).
           </li>
           <li>
-            Un tope de payouts por hora o por día y un kill switch manual.
+            Un tope de payouts por hora o por día. El kill switch manual ya está: el <code>/halt</code> del watchdog.
           </li>
           <li>
             Una prueba completa en testnet con wallets reales.
