@@ -1,4 +1,5 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -25,6 +26,13 @@ _LND_NETWORK = {"mainnet": "mainnet", "testnet": "testnet", "testnet4": "testnet
 
 def startup_checks() -> None:
     """Every check here refuses to start the service rather than run in a bad state."""
+    halt_file = settings.MANUAL_HALT_FILE
+    if halt_file:
+        if not os.path.isdir(os.path.dirname(halt_file) or "."):
+            raise RuntimeError(f"MANUAL_HALT_FILE={halt_file}: its directory does not exist (control volume not mounted?)")
+        if os.path.exists(halt_file):
+            raise RuntimeError(f"manual HALT requested ({halt_file} exists); remove it to start")
+
     init_db()
     verify_schema()
 

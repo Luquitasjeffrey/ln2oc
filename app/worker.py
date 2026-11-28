@@ -64,6 +64,7 @@ class SwapWorker:
         lock_path: Optional[str] = None,
         on_fatal: Optional[Callable[[str], None]] = None,
         poll_interval_seconds: Optional[float] = None,
+        halt_file: Optional[str] = None,
     ):
         self.lnd = lnd or lnd_client
         self.session_factory = session_factory or SessionLocal
@@ -71,6 +72,7 @@ class SwapWorker:
         self.poll_interval = poll_interval_seconds or settings.INVOICE_POLL_INTERVAL_SECONDS
         self.lock_path = lock_path
         self.on_fatal = on_fatal or halt_process
+        self.halt_file = halt_file if halt_file is not None else settings.MANUAL_HALT_FILE
         self._lock_fd: Optional[int] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -126,9 +128,13 @@ class SwapWorker:
     def _run(self) -> None:
         """Two paces, one thread: every poll_interval look up all PENDING invoices (the
         first poll runs right away); in between, while payments are held or LND is
-        unavailable, retry every retry_interval without polling PENDING."""
+        unavailable, retry every retry_interval without polling PENDING. A manual HALT is
+        checked only here, between ticks: a payout in progress is never cut."""
         next_poll = time.monotonic()
         while not self._stop.is_set():
+            if self._halt_requested():
+                self.on_fatal(f"manual HALT requested ({self.halt_file} exists)")
+                return
             poll = time.monotonic() >= next_poll
             if poll:
                 next_poll = time.monotonic() + self.poll_interval
@@ -139,7 +145,18 @@ class SwapWorker:
             wait = max(0.0, next_poll - time.monotonic())
             if busy:
                 wait = min(wait, self.retry_interval)
-            self._stop.wait(wait)
+            self._wait(wait)
+
+    def _halt_requested(self) -> bool:
+        return bool(self.halt_file) and os.path.exists(self.halt_file)
+
+    def _wait(self, seconds: float) -> None:
+        """Sleeps up to `seconds`, returning within ~1 s of stop() or a manual HALT."""
+        deadline = time.monotonic() + seconds
+        while not self._halt_requested():
+            left = deadline - time.monotonic()
+            if left <= 0 or self._stop.wait(min(left, 1.0)):
+                return
 
     def run_tick_guarded(self, poll_pending: bool = True) -> bool:
         """Runs one tick. Returns True if something needs a quick retry."""

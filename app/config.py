@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     # Commit reported by /api/info (set at docker build). Unset: `git rev-parse HEAD`.
     GIT_COMMIT: str | None = None
 
+    # Manual HALT (the watchdog's /halt writes this file). While it exists the worker stops
+    # between ticks (never in the middle of a payout) and the service refuses to start.
+    # Unset: no manual halt.
+    MANUAL_HALT_FILE: str | None = None
+
     # App
     LOG_LEVEL: str = "INFO"
 
