@@ -1,0 +1,65 @@
+"""Settings from the environment. Anything missing or out of range: refuse to start."""
+import os
+import re
+from dataclasses import dataclass
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    token: str
+    allowed_users: frozenset[int]
+    api_url: str          # Bot API base URL (a fake server in the tests)
+    test_env: bool        # Telegram's test environment: /bot<token>/test/<method>
+    db_path: str          # ln2oc's SQLite, opened read-only
+    halt_file: str        # /halt creates it; ln2oc stops while it exists
+    ln2oc_url: str        # base URL of the ln2oc API (GET /healthz)
+    poll_seconds: int     # long-poll timeout of getUpdates = pace of the DB checks
+
+
+_TOKEN_RE = re.compile(r"\d+:[A-Za-z0-9_-]{20,}")
+
+
+def load(env=os.environ) -> Config:
+    errors = []
+    token = env.get("TELEGRAM_BOT_TOKEN", "").strip()
+    if not _TOKEN_RE.fullmatch(token):
+        errors.append("TELEGRAM_BOT_TOKEN missing or malformed (expected <id>:<secret> from @BotFather)")
+
+    users: set[int] = set()
+    for part in env.get("TELEGRAM_ALLOWED_USERS", "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if not part.isdigit():
+            errors.append(f"TELEGRAM_ALLOWED_USERS: {part!r} is not a numeric Telegram user id")
+        else:
+            users.add(int(part))
+    if not users:
+        errors.append("TELEGRAM_ALLOWED_USERS is empty (comma-separated numeric user ids)")
+
+    api_url = env.get("TELEGRAM_API_URL", "https://api.telegram.org").rstrip("/")
+    if not api_url.startswith(("https://", "http://")):
+        errors.append("TELEGRAM_API_URL must be an http(s):// URL")
+
+    test_env = env.get("TELEGRAM_TEST_ENV", "0").strip()
+    if test_env not in ("0", "1"):
+        errors.append("TELEGRAM_TEST_ENV must be 0 or 1")
+
+    ln2oc_url = env.get("WATCHDOG_LN2OC_URL", "http://ln2oc:8000").rstrip("/")
+    if not ln2oc_url.startswith(("https://", "http://")):
+        errors.append("WATCHDOG_LN2OC_URL must be an http(s):// URL")
+
+    poll = env.get("WATCHDOG_POLL_SECONDS", "5").strip()
+    if not poll.isdigit() or not (1 <= int(poll) <= 60):
+        errors.append("WATCHDOG_POLL_SECONDS must be an integer in [1, 60]")
+
+    halt_file = env.get("WATCHDOG_HALT_FILE", "/control/HALT")
+    db_path = env.get("WATCHDOG_DB_PATH", "/data/ln2oc.db")
+    if errors:
+        raise ConfigError("; ".join(errors))
+    return Config(token=token, allowed_users=frozenset(users), api_url=api_url, test_env=test_env == "1",
+                  db_path=db_path, halt_file=halt_file, ln2oc_url=ln2oc_url, poll_seconds=int(poll))

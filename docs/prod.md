@@ -21,6 +21,7 @@ Servicios del compose (`COMPOSE_PROJECT_NAME=ln2oc-prod`, `COMPOSE_PROFILES=lnd`
 | `web` | sitio estático (nginx) | `127.0.0.1:8180` |
 
 | `cloudflared` | túnel de Cloudflare (perfil `tunnel`) | ninguno |
+| `watchdog` | bot de Telegram (perfil `watchdog`): avisa y ofrece `/halt`, no mueve fondos | ninguno |
 
 Afuera se entra solo por el túnel: `/.well-known/lnurlp/`, `/lnurlp/` y `/api/` → `ln2oc:8000`; el resto → `web:8080`.
 
@@ -61,6 +62,17 @@ docker compose logs -f ln2oc       # tiene que decir "LND v0.20.0-beta ... on ma
 
 ln2oc no arranca mientras no exista el macaroon (la wallet no está creada): falla a propósito, no se crea nada en su lugar.
 
+## Watchdog (Telegram)
+
+En `.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS` y `watchdog` en `COMPOSE_PROFILES`. Mandarle `/start` al bot antes de levantarlo. El HALT vive en el volumen `ln2oc_control` (`LN2OC_CONTROL` para usar un directorio del host, con dueño `APP_UID`).
+
+```bash
+docker compose up -d --build ln2oc watchdog
+docker compose exec watchdog rm /control/HALT    # levantar un HALT, después de revisar
+```
+
+Ver `watchdog/README.md`.
+
 ## Wallet: crear, recuperar, backups
 
 | Script | Para qué |
@@ -89,4 +101,5 @@ scripts/lnd/restore-channels.sh /ruta/channel.backup     # si había canales
 
 - Fondos on-chain al nodo, canal público y liquidez entrante.
 - Ajustar `MAX_SWAP_SAT` a la liquidez real.
-- Macaroon con permisos mínimos (TODO 3), monitor externo de `/api/info`, cron de backup.
+- Macaroon con permisos mínimos (TODO 3), monitor externo de `/api/info` (el watchdog corre en la misma máquina: si se cae la máquina, no avisa), cron de backup.
+- Crear el bot de Telegram del watchdog.

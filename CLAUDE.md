@@ -46,6 +46,7 @@ Invariantes (ver `app/worker.py`):
 - Nunca se paga sobre cambio sin confirmar: con cualquier tx de la wallet en el mempool no se paga nada (~1 payout por bloque).
 - `LndUnavailable` antes del primer settle → reintento; después → fatal. Excepción: un reembolso primero guarda `FAILED` y después cancela la invoice, así que cualquier falla del cancel → fatal (nadie lo reintentaría).
 - TLS hacia LND siempre verificado (falla cerrado).
+- HALT manual (`MANUAL_HALT_FILE`, lo crea el `/halt` del watchdog): el worker lo mira solo entre vueltas (nunca corta un payout) y termina el proceso; mientras exista, el servicio no arranca.
 
 ## Comunidades
 
@@ -86,6 +87,7 @@ Un proveedor Lightning (exchange como un nodo de Mostro, wallet, sistema de pago
 | `app/fees.py` | Tasa de minería (sat/kw → sat/vB) y `calculate_gross` (enteros, basis points). No hay tamaño de tx fijo: la minería sale de la tx real |
 | `app/halt.py` | `FatalSwapError` (uno o varios swaps), `halt_process` |
 | `app/info.py` | `GET /` → redirect a `FRONTEND_URL`; `GET /api/info` (parámetros de la instancia, commit) |
+| `watchdog/` | Bot de Telegram (servicio `watchdog`, perfil `watchdog`): avisa swaps creados, pagos entrantes/salientes, `MANUAL_REVIEW` y caídas; `/status`, `/swaps`, `/swap`, `/communities` y `/halt`. **No mueve fondos**: sin acceso a LND, DB de solo lectura, sin dependencias. Solo escribe `/control/HALT`. Ver `watchdog/README.md` |
 | `web/` | Sitio estático React + Vite, servido por su propio nginx: el sitio (`/`, usuarios y comunidades) y las docs (`/docs/`, con diagramas de secuencia), separados. Ver `web/CLAUDE.md` y README |
 | `app/main.py` | Arranque: lock, schema, MANUAL_REVIEW, red de LND, worker |
 | `app/config.py` | Settings con validación (falla al arrancar si algo está fuera de rango) |
@@ -104,7 +106,8 @@ Un proveedor Lightning (exchange como un nodo de Mostro, wallet, sistema de pago
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 PYTHON=.venv/bin/python scripts/gen_protos.sh      # genera app/lnrpc/
-.venv/bin/python -m pytest tests -q -p no:cacheprovider   # ~15 s, necesita Polar corriendo (ver tests/CLAUDE.md)
+.venv/bin/python -m pytest tests -q -p no:cacheprovider   # ~30 s, necesita Polar corriendo (ver tests/CLAUDE.md)
+(cd watchdog && ../.venv/bin/python -m pytest tests -q -p no:cacheprovider)   # watchdog, Telegram falso
 cp .env.dev .env && docker compose up -d --build   # servicios "ln2oc" (API, :8000) y "web" (sitio, :8080); prod: docs/prod.md
 cd web && npm ci && npm test && VITE_API_URL=http://127.0.0.1:8000 npm run dev   # sitio en dev (ver web/CLAUDE.md)
 ```
@@ -132,7 +135,7 @@ Artifact maestro "ln2oc": https://claude.ai/artifact/6LgQxcXLa1o3efcnLxiFkx (pá
 5. **`minSendable` dinámico** según el fee del momento (hoy fijo en `MIN_SWAP_SAT`; un monto que no cubre minería + dust recién se detecta con el pago retenido y se reembolsa).
 
 **Antes de mainnet**
-6. Alertas activas (halt, MANUAL_REVIEW, LND sin responder).
+6. Alertas activas (halt, MANUAL_REVIEW, LND sin responder). En parte hecho: el watchdog avisa `MANUAL_REVIEW` y ln2oc caído (`/healthz`); falta LND sin responder (el watchdog no habla con LND) y crear el bot real.
 7. Backup continuo de la SQLite (preimages, raw tx) y SCB de LND.
 8. Tope de payouts por hora/día y kill switch manual.
 9. Prueba en testnet4 con wallets reales. Preparada: `BITCOIN_NETWORK=testnet4`, guía en `docs/testnet4.md`, `.env.testnet4.example` y `scripts/lnaddr_pay.py` (paga una Lightning Address como una wallet, contra el dominio real). Falta: nodos, dominio con HTTPS y la prueba en sí. No se confirmó ninguna wallet móvil que pague Lightning Address en testnet4 (candidata: ZEUS remoto contra el LND pagador). Signet no está soportado.

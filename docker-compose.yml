@@ -35,9 +35,13 @@ services:
       - LND_MACAROON_PATH=/lnd/admin.macaroon
       - LND_TLS_CERT_PATH=/lnd/tls.cert
       - DATABASE_URL=sqlite:////data/ln2oc.db
+      # The watchdog's /halt creates this file: the worker stops and the service won't start.
+      - MANUAL_HALT_FILE=/control/HALT
     volumes:
       # Named volume by default; set LN2OC_DATA to a host directory (owned by APP_UID) in prod.
       - ${LN2OC_DATA:-ln2oc_data}:/data
+      # Read-only here: only the watchdog writes in it.
+      - ${LN2OC_CONTROL:-ln2oc_control}:/control:ro
       # LND_MACAROON_PATH / LND_TLS_CERT_PATH in .env are HOST paths. If a file does not
       # exist yet (LND without wallet), the container refuses to start instead of docker
       # creating an empty directory in its place inside LND's data dir.
@@ -108,5 +112,31 @@ services:
       - ln2oc
       - web
 
+  # Watchdog (perfil "watchdog"): bot de Telegram que avisa de órdenes y pagos y ofrece
+  # /halt. NO mueve fondos: no tiene acceso a LND y ve la DB de solo lectura. Lo único que
+  # escribe es el archivo de HALT en el volumen de control. Ver watchdog/README.md.
+  watchdog:
+    build:
+      context: ./watchdog
+      args:
+        APP_UID: ${APP_UID:-1000}
+    profiles: ["watchdog"]
+    restart: unless-stopped
+    logging: *logging
+    # Only what it needs (not the whole .env).
+    environment:
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
+      - TELEGRAM_TEST_ENV=${TELEGRAM_TEST_ENV:-0}
+      - TELEGRAM_API_URL=${TELEGRAM_API_URL:-https://api.telegram.org}
+      - WATCHDOG_DB_PATH=/data/ln2oc.db
+      - WATCHDOG_HALT_FILE=/control/HALT
+      - WATCHDOG_LN2OC_URL=http://ln2oc:8000
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - ${LN2OC_DATA:-ln2oc_data}:/data:ro
+      - ${LN2OC_CONTROL:-ln2oc_control}:/control
+
 volumes:
   ln2oc_data:
+  ln2oc_control:

@@ -1,0 +1,24 @@
+import logging
+import os
+import signal
+import sys
+
+from ln2oc_watchdog.bot import Watchdog
+from ln2oc_watchdog.config import ConfigError, load
+
+
+def main() -> None:
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
+                        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    # PID 1 in the container ignores SIGTERM unless it installs a handler.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        cfg = load()
+    except ConfigError as e:
+        logging.critical("Invalid configuration: %s", e)
+        sys.exit(2)
+    Watchdog(cfg).run_forever()
+
+
+if __name__ == "__main__":
+    main()

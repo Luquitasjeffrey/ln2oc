@@ -24,7 +24,7 @@ COPY --from=protos /build/app/lnrpc ./app/lnrpc
 
 # Run as an unprivileged user whose uid can read the mounted macaroon (LND files are 0640).
 ARG APP_UID=1000
-RUN useradd --system --uid ${APP_UID} ln2oc && mkdir -p /data && chown ln2oc /data
+RUN useradd --system --uid ${APP_UID} ln2oc && mkdir -p /data /control && chown ln2oc /data /control
 USER ln2oc
 
 EXPOSE 8000

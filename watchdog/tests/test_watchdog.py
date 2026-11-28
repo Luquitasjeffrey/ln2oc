@@ -1,0 +1,284 @@
+import os
+import sqlite3
+
+import pytest
+
+from conftest import ADMIN, ADMIN2, STRANGER, TOKEN
+from ln2oc_watchdog import format as fmt
+from ln2oc_watchdog.bot import HALT_CONFIRM_SECONDS, HALT_EFFECT_SECONDS, Watchdog
+from ln2oc_watchdog.config import ConfigError, load
+from ln2oc_watchdog.telegram import Telegram
+
+
+def _halt_nonce(tg):
+    markup = tg.sent(ADMIN)[-1]["reply_markup"]
+    return markup["inline_keyboard"][0][0]["callback_data"]
+
+
+# ---------------------------------------------------------------- config & startup
+
+def test_config_requires_token_and_users():
+    with pytest.raises(ConfigError, match="TELEGRAM_BOT_TOKEN.*TELEGRAM_ALLOWED_USERS"):
+        load({})
+    with pytest.raises(ConfigError, match="not a numeric"):
+        load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "@lucas"})
+    cfg = load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1, 2,"})
+    assert cfg.allowed_users == {1, 2} and cfg.halt_file == "/control/HALT" and not cfg.test_env
+
+
+def test_test_environment_path(tg):
+    Telegram(tg.url, TOKEN, test_env=True).get_me()
+    assert tg.calls[-1][0] == f"/bot{TOKEN}/test"
+
+
+def test_startup_tells_every_allowed_user(bot, tg):
+    for user in (ADMIN, ADMIN2):
+        assert "watchdog arrancó" in tg.texts(user)
+        assert "🟢 responde" in tg.texts(user)
+
+
+def test_refuses_db_with_another_schema(cfg, tmp_path):
+    path = tmp_path / "other.db"
+    sqlite3.connect(path).execute("CREATE TABLE swaps (id INTEGER)")
+    with pytest.raises(Exception, match="lacks columns"):
+        Watchdog(cfg.__class__(**{**cfg.__dict__, "db_path": str(path)}))
+
+
+def test_missing_db_is_not_created(cfg, tmp_path):
+    path = tmp_path / "nope.db"
+    with pytest.raises(sqlite3.OperationalError):
+        Watchdog(cfg.__class__(**{**cfg.__dict__, "db_path": str(path)}))
+    assert not path.exists()
+
+
+def test_db_is_read_only(bot):
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        bot.db.conn.execute("UPDATE swaps SET status = 'SUCCESS'")
+
+
+# ---------------------------------------------------------------- monitoring
+
+def test_reports_lifecycle(bot, tg, db):
+    tg.clear()
+    a = db.add_swap(150_000)
+    b = db.add_swap(20_000)
+    bot.run_once()
+    text = tg.texts()
+    assert f"🆕 #{a} creado: 150.000 sats" in text and f"🆕 #{b} creado" in text
+    assert tg.texts(ADMIN2) == text
+
+    tg.clear()
+    db.set(a, status="INVOICE_HOLD")
+    db.set(b, status="INVOICE_HOLD")
+    bot.run_once()
+    assert f"⚡ #{a} pago entrante retenido: 150.000 sats" in tg.texts()
+
+    tg.clear()
+    db.pay([a, b], "ab" * 32)
+    bot.run_once()
+    text = tg.texts()
+    assert len(tg.sent(ADMIN)) == 1 and text.count("Payout enviado") == 1  # one tx, one block
+    assert f"#{a}: 148.750 sats" in text and "minería cobrada 400 sats @ 3 sat/vB" in text
+    assert "⚠️" not in text
+
+    tg.clear()
+    bot.run_once()
+    assert tg.sent() == []  # nothing new, nothing sent
+
+
+def test_reports_refund_expiry_and_manual_review(bot, tg, db):
+    a, b, c = db.add_swap(), db.add_swap(), db.add_swap()
+    bot.run_once()
+    db.set(a, status="INVOICE_HOLD")
+    bot.run_once()
+    tg.clear()
+    db.set(a, status="FAILED", error="insufficient on-chain balance")
+    db.set(b, status="EXPIRED")
+    db.set(c, status="MANUAL_REVIEW", error="[from PENDING] boom")
+    bot.run_once()
+    text = tg.texts()
+    assert f"↩️ #{a} reembolsado" in text and "insufficient on-chain balance" in text
+    assert f"⌛ #{b} expiró" in text
+    assert f"🚨 #{c} MANUAL_REVIEW (antes PENDING): [from PENDING] boom" in text
+
+    # A FAILED swap whose cancel failed jumps to MANUAL_REVIEW from a terminal status.
+    tg.clear()
+    db.set(a, status="MANUAL_REVIEW", error="cannot cancel hold invoice")
+    bot.run_once()
+    assert f"🚨 #{a} MANUAL_REVIEW (antes ?)" in tg.texts()
+
+
+def test_swap_created_and_moved_between_polls(bot, tg, db):
+    tg.clear()
+    a = db.add_swap(status="INVOICE_HOLD")
+    bot.run_once()
+    assert f"🆕 #{a}" in tg.texts() and f"⚡ #{a}" in tg.texts()
+
+
+def test_warns_when_amounts_do_not_add_up(bot, tg, db):
+    tg.clear()
+    a = db.add_swap(100_000, gross_sat=99_999)
+    bot.run_once()
+    assert "⚠️ monto ≠ gross + comisiones" in tg.texts()
+    db.set(a, status="SUCCESS", txid="cd" * 32, payout_sat=99_000, actual_fee_sat=1, fee_rate_sat_vb=2)
+    tg.clear()
+    bot.run_once()
+    assert "⚠️ payout + minería ≠ gross" in tg.texts()
+
+
+def test_health_transitions(bot, tg, ln2oc):
+    tg.clear()
+    ln2oc.up = False
+    bot.run_once()
+    assert "🔴 ln2oc dejó de responder" in tg.texts()
+    bot.run_once()
+    ln2oc.up = True
+    bot.run_once()
+    assert tg.texts().count("dejó de responder") == 1 and "🟢 ln2oc volvió a responder" in tg.texts()
+
+
+def test_many_events_are_capped(bot, tg, db):
+    tg.clear()
+    for _ in range(400):
+        db.add_swap(address="bcrt1q" + "x" * 50)
+    bot.run_once()
+    sent = tg.sent(ADMIN)
+    assert len(sent) == fmt.MAX_MESSAGES and all(len(m["text"]) <= 4096 for m in sent)
+    assert "evento(s) más" in sent[-1]["text"]
+
+
+# ---------------------------------------------------------------- authorization
+
+def test_ignores_strangers_and_groups(bot, tg, db):
+    db.add_swap()
+    tg.clear()
+    tg.push_message(STRANGER, "/status")
+    tg.push_message(STRANGER, "/halt")
+    tg.push_button(STRANGER, "halt:whatever")
+    tg.push_message(ADMIN, "/status", chat_type="group")
+    bot.run_once()
+    assert tg.sent(STRANGER) == []
+    assert [m for m in tg.sent(ADMIN) if "esperando" in m["text"] or "Órdenes" in m["text"]] == []
+    assert not os.path.exists(bot.cfg.halt_file)
+
+
+# ---------------------------------------------------------------- commands
+
+def test_swap_details_never_show_secrets(bot, tg, db):
+    cid = db.add_community("mostro-test")
+    a = db.add_swap(100_000, community_id=cid, community_fee=100)
+    tg.clear()
+    tg.push_message(ADMIN, f"/swap {a}")
+    tg.push_message(ADMIN, "/swaps 5")
+    tg.push_message(ADMIN, "/swap 999")
+    tg.push_message(ADMIN, "/swap x")
+    bot.run_once()
+    text = tg.texts()
+    assert f"<b>Swap #{a}</b>: PENDING" in text and "600 operador + 100 comunidad" in text
+    assert "mostro-test" in text and "No existe ese swap" in text and "Uso: /swap" in text
+    for secret in ("ab" * 32, "secretinvoice", "secret-contact"):
+        assert secret not in text
+
+
+def test_communities_owed(bot, tg, db):
+    m = db.add_community("mostro")
+    db.add_community("empty")
+    s1 = db.add_swap(100_000, community_id=m, community_fee=100)
+    s2 = db.add_swap(200_000, community_id=m, community_fee=200)
+    db.add_swap(300_000, community_id=m, community_fee=300)  # not SUCCESS: not owed
+    db.pay([s1, s2], "ef" * 32)
+    db.add_withdrawal(m, 50)
+    tg.clear()
+    tg.push_message(ADMIN, "/communities")
+    bot.run_once()
+    text = tg.sent(ADMIN)[0]["text"]
+    assert "<code>mostro</code>: <b>250 sats</b> adeudados · ganado 300, pagado 50, 2 swap(s)" in text
+    assert "<code>empty</code>: <b>0 sats</b>" in text and "Total adeudado: <b>250 sats</b>" in text
+    assert "secret-contact" not in text
+
+
+def test_status(bot, tg, db):
+    db.add_swap(status="INVOICE_HOLD")
+    db.add_swap(status="MANUAL_REVIEW", error="x broke")
+    tg.clear()
+    tg.push_message(ADMIN, "/status")
+    bot.run_once()
+    text = tg.sent(ADMIN)[0]["text"]
+    assert "⚡ Retenidos: 1, 100.000 sats" in text and "MANUAL_REVIEW: x broke" in text
+    assert "HALT manual: no" in text
+
+
+# ---------------------------------------------------------------- /halt
+
+def test_halt_needs_the_button(bot, tg, ln2oc, clock):
+    tg.clear()
+    tg.push_message(ADMIN, "/halt")
+    bot.run_once()
+    assert not os.path.exists(bot.cfg.halt_file)  # /halt alone only asks
+    nonce = _halt_nonce(tg)
+
+    tg.push_button(ADMIN, nonce)
+    bot.run_once()
+    assert os.path.exists(bot.cfg.halt_file)
+    assert f'"by": {ADMIN}' in open(bot.cfg.halt_file).read()
+    assert "HALT manual</b> pedido por" in tg.texts(ADMIN2)  # everyone is told
+    assert ("editMessageText" in [m for _, m, _ in tg.calls])
+
+    tg.clear()
+    ln2oc.up = False
+    bot.run_once()
+    assert "✅ HALT efectivo" in tg.texts()
+
+    tg.clear()
+    tg.push_message(ADMIN, "/halt")
+    bot.run_once()
+    assert "Ya hay un HALT manual" in tg.texts()
+
+
+def test_halt_warns_if_ln2oc_keeps_answering(bot, tg, clock):
+    tg.push_message(ADMIN, "/halt")
+    bot.run_once()
+    tg.push_button(ADMIN, _halt_nonce(tg))
+    bot.run_once()
+    tg.clear()
+    clock.t += HALT_EFFECT_SECONDS + 1
+    bot.run_once()
+    assert "SIGUE respondiendo" in tg.texts()
+
+
+def test_halt_button_expires_and_is_single_use(bot, tg, clock):
+    tg.push_message(ADMIN, "/halt")
+    bot.run_once()
+    nonce = _halt_nonce(tg)
+    clock.t += HALT_CONFIRM_SECONDS + 1
+    tg.push_button(ADMIN, nonce)
+    bot.run_once()
+    assert not os.path.exists(bot.cfg.halt_file)
+
+    tg.push_message(ADMIN, "/halt")
+    bot.run_once()
+    nonce = _halt_nonce(tg)
+    tg.push_button(ADMIN, "cancel")
+    tg.push_button(ADMIN, nonce)  # canceled: the old button no longer works
+    bot.run_once()
+    assert not os.path.exists(bot.cfg.halt_file)
+
+    tg.push_message(ADMIN, "/halt")
+    bot.run_once()
+    old = _halt_nonce(tg)
+    tg.push_message(ADMIN2, "/halt")
+    bot.run_once()
+    tg.push_button(ADMIN, old)  # superseded by the newer /halt
+    bot.run_once()
+    assert not os.path.exists(bot.cfg.halt_file)
+
+
+def test_halt_file_removed_by_hand_is_reported(bot, tg):
+    tg.push_message(ADMIN, "/halt")
+    bot.run_once()
+    tg.push_button(ADMIN, _halt_nonce(tg))
+    bot.run_once()
+    tg.clear()
+    os.remove(bot.cfg.halt_file)
+    bot.run_once()
+    assert "HALT manual levantado" in tg.texts()
