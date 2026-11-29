@@ -17,7 +17,7 @@ A todos los `TELEGRAM_ALLOWED_USERS`, en un mensaje por vuelta (como mucho 5; si
 |---|---|
 | Swap creado | 🆕 #id, monto, destino, comunidad |
 | Pago entrante (`PENDING → INVOICE_HOLD`) | ⚡ pago retenido |
-| Pago saliente (`→ SUCCESS`) | ₿ un bloque por tx: txid, payout de cada swap, minería cobrada, sat/vB |
+| Pago saliente (`→ SUCCESS`) | ₿ un bloque por tx: txid, minería cobrada, sat/vB; por swap: payout y destino, invoice cobrada (bolt11 y monto), comisión cobrada y el reparto (usuario, minería, operador, comunidad); totales si hay varios; saldos on-chain, LN y total después del payout |
 | Reembolso (`→ FAILED`) | ↩️ con el motivo |
 | Expirado (`PENDING → EXPIRED`) | ⌛ |
 | `MANUAL_REVIEW` | 🚨 con el error (también si salta desde `FAILED`) |
@@ -29,7 +29,7 @@ A todos los `TELEGRAM_ALLOWED_USERS`, en un mensaje por vuelta (como mucho 5; si
 | Saldo on-chain gastable por debajo de `WATCHDOG_LOW_BALANCE_SAT` (200.000; 0 = apagado) y cuando se repone | 🪫 / 🔋 (confirmado − reserva de anchors, como el worker) |
 | Un `FAILED` de las últimas 24 h con la invoice todavía `ACCEPTED` | ⚠️ cada 10 min mientras siga, con el `lncli cancelinvoice <hash>` para resolverlo a mano. No cancela nada |
 
-Marca con ⚠️ si los montos no cierran (`monto ≠ gross + comisiones`, `payout + minería ≠ gross`). Al arrancar manda un resumen del estado (si se reinicia, lo que pasó mientras estaba caído no se avisa evento por evento: queda en el resumen).
+Marca con ⚠️ si los montos no cierran (`monto ≠ gross + comisiones`, `payout + minería ≠ gross`). Al arrancar manda un resumen del estado. **No se pierde ningún aviso**: lo ya avisado se guarda en `WATCHDOG_MONITOR_FILE` (`/control/watchdog-monitor.json`) recién cuando Telegram aceptó los mensajes, así que después de un reinicio avisa uno por uno todo lo que pasó mientras estaba caído (como mucho, un aviso se repite). Si un swap pasó por varios estados en el medio, se avisa el salto (`PENDING → SUCCESS` sale como payout). La primera vez (sin el archivo) arranca desde la DB como está y lo dice.
 
 ## Comandos
 
@@ -83,7 +83,7 @@ docker compose up -d --build ln2oc watchdog     # ln2oc se recrea: suma el volum
 docker compose logs -f watchdog
 ```
 
-Cualquier error que no sea un comando mal escrito (Telegram caído, DB ilegible, un id numérico que no hizo `/start`) termina el proceso y docker lo reinicia. LND caído no: eso se avisa y se sigue mirando. El build usa el repo entero como contexto (necesita `proto/`), filtrado por `watchdog/Dockerfile.dockerignore`.
+Telegram sin responder, con un 5xx o un 429 (*Too Many Requests*): espera y reintenta en el mismo proceso (de 5 s a 60 s, respetando el `retry_after`), sin perder ni repetir mensajes. Cualquier otro error (DB ilegible, token inválido, un id numérico que no hizo `/start`, un `watchdog-monitor.json` que no corresponde a la DB) termina el proceso y docker lo reinicia. LND caído no: eso se avisa y se sigue mirando. El build usa el repo entero como contexto (necesita `proto/`), filtrado por `watchdog/Dockerfile.dockerignore`.
 
 ### Probar con el entorno de pruebas de Telegram
 

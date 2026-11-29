@@ -6,11 +6,15 @@ It NEVER moves funds: LND only through a macaroon verified at startup to grant n
 but "read" (and only GetInfo / WalletBalance / LookupInvoice), the DB is read-only. The
 only thing it can change is creating the HALT file (/halt), which makes ln2oc stop.
 
-Any error that is not a bad command (Telegram unreachable, DB unreadable...) ends the
-process; docker restarts it and the startup message summarizes the current state."""
+Every message goes through an outbox: a message leaves it only once Telegram accepted
+it, and what has been reported is saved (monitor.py) only once the outbox is empty, so
+no notice is ever lost, not even across a restart (one may be repeated). Telegram
+unreachable, 5xx or 429: wait and retry, in the same process (RETRY_MIN..RETRY_MAX s).
+Any other error (DB unreadable, a bad token...) ends the process; docker restarts it."""
 import logging
 import secrets
 import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 
 from ln2oc_watchdog import format as fmt
@@ -19,7 +23,7 @@ from ln2oc_watchdog.control import halt_info, ln2oc_up, request_halt
 from ln2oc_watchdog.db import ReadOnlyDB
 from ln2oc_watchdog.lnd import LndDown, ReadOnlyLnd
 from ln2oc_watchdog.monitor import Monitor
-from ln2oc_watchdog.telegram import Telegram
+from ln2oc_watchdog.telegram import Telegram, TelegramError
 from ln2oc_watchdog.users import Users
 
 logger = logging.getLogger("watchdog")
@@ -30,6 +34,7 @@ MAX_SWAPS = 50
 STUCK_REPEAT_SECONDS = 600   # a FAILED swap with its invoice still ACCEPTED is repeated this often
 FAILED_LOOKBACK = timedelta(hours=24)
 FAILED_LIMIT = 200           # FAILED swaps looked up in LND per check
+RETRY_MIN, RETRY_MAX = 5, 60  # seconds between retries while Telegram fails (doubling)
 
 _NOT_SET = object()
 
@@ -40,8 +45,10 @@ def _utcnow() -> datetime:
 
 
 class Watchdog:
-    def __init__(self, cfg: Config, tg: Telegram | None = None, clock=time.monotonic, lnd=None, now=_utcnow):
+    def __init__(self, cfg: Config, tg: Telegram | None = None, clock=time.monotonic, lnd=None, now=_utcnow,
+                 sleep=time.sleep):
         self.cfg = cfg
+        self.sleep = sleep
         self.tg = tg or Telegram(cfg.api_url, cfg.token, cfg.test_env)
         self.clock = clock
         self.now = now
@@ -50,7 +57,10 @@ class Watchdog:
                                       cfg.lnd_tls_server_name)
         self.users = Users(cfg.allowed_ids, cfg.allowed_usernames, cfg.state_file)
         self.db = ReadOnlyDB(cfg.db_path)
-        self.monitor = Monitor(self.db)
+        self.monitor = Monitor(self.db, cfg.monitor_file)
+        self.outbox: deque[tuple[int, str, dict | None]] = deque()  # (chat id, text, reply markup)
+        self._booted = False
+        self._retry = RETRY_MIN
         self.offset: int | None = None
         self.up: bool | None = None
         self.halt = _NOT_SET  # contents of the HALT file last seen (None: no HALT)
@@ -67,6 +77,10 @@ class Watchdog:
     # ---------------------------------------------------------------- loop
 
     def start(self) -> None:
+        self._boot()
+        self._flush()
+
+    def _boot(self) -> None:
         me = self.tg.get_me()
         logger.info("Telegram bot @%s (id %s), %d allowed user(s), test_env=%s",
                     me.get("username"), me.get("id"), len(self.cfg.allowed_ids) + len(self.cfg.allowed_usernames),
@@ -76,22 +90,49 @@ class Watchdog:
         self.up = ln2oc_up(self.cfg.ln2oc_url)
         self.halt = halt_info(self.cfg.halt_file)
         lines = self._lnd_lines()
+        if not self.monitor.resumed:
+            lines.append(f"Sin registro de avisos anteriores: arranco desde el swap #{self.monitor.last_id} "
+                         f"(lo anterior no se avisa uno por uno)")
         self.broadcast("\n".join(["👁 <b>watchdog arrancó</b> (solo mira, nunca mueve fondos)", self._status(),
                                   *lines]))
+        self._booted = True
 
     def run_forever(self) -> None:
-        self.start()
         while True:
+            self.step()
+
+    def step(self) -> None:
+        """One turn; a transient Telegram failure waits and lets the next turn retry."""
+        try:
+            if not self._booted:
+                self._boot()
             self.run_once()
+        except TelegramError as e:
+            if not e.transient:
+                raise
+            wait = max(self._retry, e.retry_after or 0)
+            logger.warning("Telegram failed (%s): %d message(s) waiting, retrying in %d s", e, len(self.outbox), wait)
+            self.sleep(wait)
+            self._retry = min(self._retry * 2, RETRY_MAX)
+            return
+        self._retry = RETRY_MIN
 
     def run_once(self) -> None:
+        self._flush()
         for update in self.tg.get_updates(self.offset, self.cfg.poll_seconds):
             self.offset = update["update_id"] + 1
             self.handle(update)
         self.check()
 
     def check(self) -> None:
-        lines = fmt.event_lines(self.monitor.poll())
+        events = self.monitor.poll()
+        balances = None
+        if fmt.has_payout(events):
+            try:
+                balances = self.lnd.balances()
+            except LndDown:
+                pass  # the payout is still reported; the balances line says LND did not answer
+        lines = fmt.event_lines(events, balances)
 
         halt = halt_info(self.cfg.halt_file)
         if halt != self.halt:
@@ -117,6 +158,8 @@ class Watchdog:
         lines += self._lnd_lines()
         for message in fmt.pack(lines):
             self.broadcast(message)
+        self._flush()
+        self.monitor.save()  # everything polled so far was delivered
 
     def _held_lines(self) -> list[str]:
         """Each payment held longer than WATCHDOG_HELD_ALERT_MINUTES, once."""
@@ -180,7 +223,16 @@ class Watchdog:
 
     def broadcast(self, text: str) -> None:
         for user_id in self.users.recipients():
-            self.tg.send(user_id, text)
+            self._send(user_id, text)
+
+    def _send(self, chat_id: int, text: str, reply_markup: dict | None = None) -> None:
+        self.outbox.append((chat_id, text, reply_markup))
+
+    def _flush(self) -> None:
+        """In order; a message leaves the outbox only once Telegram accepted it."""
+        while self.outbox:
+            self.tg.send(*self.outbox[0])
+            self.outbox.popleft()
 
     def _authorize(self, user: dict) -> bool:
         """Allowed? A username bound right now gets the current status; any notice
@@ -189,7 +241,7 @@ class Watchdog:
         if notice:
             self.broadcast(notice)
             if allowed:
-                self.tg.send(user["id"], "👁 <b>ln2oc watchdog</b>\n" + self._status())
+                self._send(user["id"], "👁 <b>ln2oc watchdog</b>\n" + self._status())
         return allowed
 
     # ---------------------------------------------------------------- updates
@@ -213,11 +265,11 @@ class Watchdog:
             return
         text = (msg.get("text") or "").strip()
         if not text.startswith("/"):
-            self.tg.send(msg["chat"]["id"], fmt.HELP)
+            self._send(msg["chat"]["id"], fmt.HELP)
             return
         cmd, *args = text.split()
         cmd = cmd.split("@")[0].lower()
-        self.tg.send(msg["chat"]["id"], *self._command(cmd, args))
+        self._send(msg["chat"]["id"], *self._command(cmd, args))
 
     def _command(self, cmd: str, args: list[str]) -> tuple[str, dict | None] | tuple[str]:
         if cmd in ("/start", "/help"):

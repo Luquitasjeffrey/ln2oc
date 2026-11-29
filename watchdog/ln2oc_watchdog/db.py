@@ -1,8 +1,8 @@
 """Read-only view of ln2oc's SQLite.
 
 Opened with mode=ro (and the volume is mounted :ro): the watchdog cannot write a byte.
-It never reads the preimage (the secret that settles a hold invoice), the raw tx or the
-bolt11, nor the communities' private contact: those columns are not even selected.
+It never reads the preimage (the secret that settles a hold invoice), the raw tx, nor
+the communities' private contact (the bolt11 is read: it is what the payer saw): those columns are not even selected.
 Every query is a short autocommit read, so ln2oc's writer is never blocked for long."""
 import sqlite3
 
@@ -11,7 +11,7 @@ TERMINAL = ("SUCCESS", "FAILED", "EXPIRED")
 # Columns the watchdog needs; checked at startup against the schema on disk.
 _SWAP_COLS = ("id", "payment_hash", "btc_address", "amount_sat", "gross_sat", "payout_sat", "fee_rate_sat_vb",
               "community_id", "operator_fee_sat", "community_fee_sat", "txid", "actual_fee_sat", "status",
-              "error", "created_at", "updated_at")
+              "error", "created_at", "updated_at", "invoice")
 _REQUIRED = {
     "swaps": _SWAP_COLS,
     "communities": ("id", "name", "created_at"),

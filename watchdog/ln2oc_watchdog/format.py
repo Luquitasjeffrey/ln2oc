@@ -71,25 +71,72 @@ def _event_line(e: Event) -> str:
     return f"✏️ #{s['id']} {e.old or '?'} → {st}{_warnings(s)}"  # anything else: e.g. resolved by hand
 
 
-def _payout_block(swaps: list[dict]) -> str:
+def _pct(part: int, whole: int) -> str:
+    return f"{part * 100 / whole:.2f}".replace(".", ",") + " %" if whole else "?"
+
+
+def _split(s: dict) -> str:
+    """Where the sats of a swap went."""
+    parts = [f"usuario {sats(s['payout_sat'])}", f"minería {sats(s['actual_fee_sat'])}",
+             f"operador {sats(s['operator_fee_sat'])}"]
+    if s.get("community"):
+        parts.append(f"comunidad {code(s['community'])} {sats(s['community_fee_sat'])}")
+    return " · ".join(parts)
+
+
+def balances_line(bal) -> str:
+    """bal: lnd.Balances, or None if LND did not answer."""
+    if bal is None:
+        return "   Saldos: ❔ LND no respondió"
+    pending = f" ({sats(bal.onchain_unconfirmed_sat)} sin confirmar)" if bal.onchain_unconfirmed_sat else ""
+    return (f"   Saldos: on-chain {sats(bal.onchain_sat)}{pending} · LN {sats(bal.ln_local_sat)} · "
+            f"<b>total {sats(bal.total_sat)}</b> sats")
+
+
+def _payout_block(swaps: list[dict], bal=None) -> list[str]:
+    """One entry per line group, so a long payout is split between swaps, never inside one."""
     first = swaps[0]
-    lines = [f"₿ <b>Payout enviado</b> {code(first['txid'])}",
-             f"   {len(swaps)} pago(s), {sats(sum(s['payout_sat'] or 0 for s in swaps))} sats a usuarios, "
-             f"minería cobrada {sats(sum(s['actual_fee_sat'] or 0 for s in swaps))} sats "
-             f"@ {first['fee_rate_sat_vb']} sat/vB"]
+    out = [f"₿ <b>Payout enviado</b> {code(first['txid'])}\n"
+           f"   {len(swaps)} pago(s), {sats(sum(s['payout_sat'] or 0 for s in swaps))} sats a usuarios, "
+           f"minería cobrada {sats(sum(s['actual_fee_sat'] or 0 for s in swaps))} sats "
+           f"@ {first['fee_rate_sat_vb']} sat/vB"]
     for s in swaps:
-        lines.append(f"   #{s['id']}: {sats(s['payout_sat'])} sats → {code(s['btc_address'])}{_warnings(s)}")
-    return "\n".join(lines)
+        fee = s["operator_fee_sat"] + s["community_fee_sat"]
+        out.append(f"   #{s['id']}: {sats(s['payout_sat'])} sats → {code(s['btc_address'])}{_warnings(s)}\n"
+                   f"      invoice cobrada: {sats(s['amount_sat'])} sats {code(s['invoice'])}\n"
+                   f"      comisión cobrada: {sats(fee)} sats ({_pct(fee, s['amount_sat'])})\n"
+                   f"      reparto: {_split(s)}")
+    if len(swaps) > 1:
+        communities: dict[str, int] = {}
+        for s in swaps:
+            if s.get("community"):
+                communities[s["community"]] = communities.get(s["community"], 0) + s["community_fee_sat"]
+        parts = [f"cobrado {sats(sum(s['amount_sat'] for s in swaps))}",
+                 f"usuarios {sats(sum(s['payout_sat'] or 0 for s in swaps))}",
+                 f"minería {sats(sum(s['actual_fee_sat'] or 0 for s in swaps))}",
+                 f"operador {sats(sum(s['operator_fee_sat'] for s in swaps))}"]
+        parts += [f"comunidad {code(name)} {sats(n)}" for name, n in sorted(communities.items())]
+        out.append("   Totales: " + " · ".join(parts))
+    out.append(balances_line(bal))
+    return out
 
 
-def event_lines(events: list[Event]) -> list[str]:
-    """One entry per event, except the swaps paid in the same tx: one block per tx."""
-    paid = [e for e in events if e.kind == "status" and e.swap["status"] == "SUCCESS"
-            and e.old in ("INVOICE_HOLD", "PENDING")]
+def has_payout(events: list[Event]) -> bool:
+    return any(_is_payout(e) for e in events)
+
+
+def _is_payout(e: Event) -> bool:
+    return e.kind == "status" and e.swap["status"] == "SUCCESS" and e.old in ("INVOICE_HOLD", "PENDING")
+
+
+def event_lines(events: list[Event], balances=None) -> list[str]:
+    """One entry per event, except the swaps paid in the same tx: one block per tx.
+    balances: lnd.Balances read right after the payout (None: LND did not answer)."""
+    paid = [e for e in events if _is_payout(e)]
     out = [_event_line(e) for e in events if e not in paid]
     paid.sort(key=lambda e: (e.swap["txid"] or "", e.swap["id"]))
     for _, group in groupby(paid, key=lambda e: e.swap["txid"]):
-        out.append(_payout_block([e.swap for e in group]))
+        out += _payout_block([e.swap for e in group], balances)
     return out
 
 
@@ -131,6 +178,7 @@ def swap_detail(s: dict) -> str:
     lines = [f"<b>Swap #{s['id']}</b>: {s['status']} ({STATUS_ES.get(s['status'], '?')}){_warnings(s)}",
              f"Destino: {code(s['btc_address'])}",
              f"Monto: {sats(s['amount_sat'])} sats",
+             f"Invoice: {code(s['invoice'])}",
              f"Comisión: {sats(s['operator_fee_sat'])} operador + {sats(s['community_fee_sat'])} comunidad"
              + (f" ({code(s['community'])})" if s.get("community") else ""),
              f"Gross (payout + minería): {sats(s['gross_sat'])} sats"]

@@ -1,4 +1,4 @@
-"""Read-only LND client: GetInfo, WalletBalance, LookupInvoice. Nothing else.
+"""Read-only LND client: GetInfo, WalletBalance, ChannelBalance, LookupInvoice. Nothing else.
 
 Refuses to be built unless the macaroon only grants "read" (ln2oc_watchdog.macaroon),
 so even a bug here could not move funds: LND would reject any write. TLS is always
@@ -20,6 +20,21 @@ class LndSnapshot:
     synced: bool
     block_height: int
     spendable_sat: int
+
+
+@dataclass
+class Balances:
+    onchain_confirmed_sat: int
+    onchain_unconfirmed_sat: int
+    ln_local_sat: int
+
+    @property
+    def onchain_sat(self) -> int:
+        return self.onchain_confirmed_sat + self.onchain_unconfirmed_sat
+
+    @property
+    def total_sat(self) -> int:
+        return self.onchain_sat + self.ln_local_sat
 
 
 class _MacaroonAuth(grpc.AuthMetadataPlugin):
@@ -62,6 +77,12 @@ class ReadOnlyLnd:
         bal = self._call(self._stub.WalletBalance, self._ln.WalletBalanceRequest())
         return LndSnapshot(synced=bool(info.synced_to_chain), block_height=int(info.block_height),
                            spendable_sat=int(bal.confirmed_balance) - int(bal.reserved_balance_anchor_chan))
+
+    def balances(self) -> Balances:
+        bal = self._call(self._stub.WalletBalance, self._ln.WalletBalanceRequest())
+        ch = self._call(self._stub.ChannelBalance, self._ln.ChannelBalanceRequest())
+        return Balances(onchain_confirmed_sat=int(bal.confirmed_balance),
+                        onchain_unconfirmed_sat=int(bal.unconfirmed_balance), ln_local_sat=int(ch.local_balance.sat))
 
     def invoice_state(self, payment_hash_hex: str) -> str:
         """OPEN / SETTLED / CANCELED / ACCEPTED."""

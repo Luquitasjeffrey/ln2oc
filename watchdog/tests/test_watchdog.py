@@ -181,7 +181,8 @@ def test_swap_details_never_show_secrets(bot, tg, db):
     text = tg.texts()
     assert f"<b>Swap #{a}</b>: PENDING" in text and "600 operador + 100 comunidad" in text
     assert "mostro-test" in text and "No existe ese swap" in text and "Uso: /swap" in text
-    for secret in ("ab" * 32, "secretinvoice", "secret-contact"):
+    assert f"Invoice: <code>lnbcrt100000n1testinvoice" in text  # the bolt11 is not secret
+    for secret in ("ab" * 32, "deadbeef", "secret-contact"):
         assert secret not in text
 
 
@@ -338,3 +339,53 @@ def test_corrupt_state_file_refuses_to_start(cfg, lnd):
         f.write('{"op_user": "3333"}')
     with pytest.raises(StateError):
         Watchdog(cfg, lnd=lnd)
+
+
+# ---------------------------------------------------------------- payout details
+
+def test_payout_details_and_balances(bot, tg, db, lnd):
+    cid = db.add_community("mostro")
+    a = db.add_swap(1_000_000, community_id=cid, community_fee=1_000)  # fee 7.000: operador 6.000
+    b = db.add_swap(100_000)
+    bot.run_once()
+    db.set(a, status="INVOICE_HOLD")
+    db.set(b, status="INVOICE_HOLD")
+    bot.run_once()
+    tg.clear()
+    db.pay([a, b], "5d" * 32, share=4_590)
+    bot.run_once()
+    text = tg.texts()
+    assert len(tg.sent(ADMIN)) == 1
+    assert "2 pago(s), 1.083.120 sats a usuarios, minería cobrada 9.180 sats @ 3 sat/vB" in text
+    assert f"#{a}: 988.410 sats → <code>bcrt1qdest{a}</code>" in text
+    assert "invoice cobrada: 1.000.000 sats <code>lnbcrt1000000n1testinvoice" in text
+    assert "comisión cobrada: 7.000 sats (0,70 %)" in text
+    assert ("reparto: usuario 988.410 · minería 4.590 · operador 6.000 · comunidad <code>mostro</code> 1.000"
+            in text)
+    assert "reparto: usuario 94.710 · minería 4.590 · operador 700\n" in text + "\n"  # no community
+    assert ("Totales: cobrado 1.100.000 · usuarios 1.083.120 · minería 9.180 · operador 6.700 · "
+            "comunidad <code>mostro</code> 1.000") in text
+    assert ("Saldos: on-chain 1.850.000 (850.000 sin confirmar) · LN 2.500.000 · <b>total 4.350.000</b> sats"
+            in text)
+
+
+def test_payout_is_reported_when_lnd_is_down(bot, tg, db, lnd):
+    a = db.add_swap(status="INVOICE_HOLD")
+    bot.run_once()
+    lnd.down = True
+    tg.clear()
+    db.pay([a], "ee" * 32)
+    bot.run_once()
+    assert "Payout enviado" in tg.texts() and "Saldos: ❔ LND no respondió" in tg.texts()
+
+
+def test_big_payout_is_split_between_swaps(bot, tg, db):
+    ids = [db.add_swap(status="INVOICE_HOLD") for _ in range(30)]
+    bot.run_once()
+    tg.clear()
+    db.pay(ids, "ff" * 32)
+    bot.run_once()
+    sent = tg.sent(ADMIN)
+    assert 1 < len(sent) <= fmt.MAX_MESSAGES
+    for m in sent:  # every message is whole HTML: no tag cut in half
+        assert len(m["text"]) <= 4096 and m["text"].count("<code>") == m["text"].count("</code>")

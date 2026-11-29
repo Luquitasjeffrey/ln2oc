@@ -28,6 +28,7 @@ class FakeTelegram:
     def __init__(self):
         self.calls: list[tuple[str, str, dict]] = []  # (path prefix, method, params)
         self.updates: list[dict] = []
+        self.failures: list[list] = []  # [method, calls to let through first, HTTP code, error body]
         self._next_update = 1
         self._next_msg = 100
         fake = self
@@ -41,6 +42,13 @@ class FakeTelegram:
                 prefix, method = self.path.rsplit("/", 1)
                 if not prefix.startswith(f"/bot{TOKEN}"):
                     return self._reply(401, {"ok": False, "description": "Unauthorized"})
+                for f in fake.failures:
+                    if f[0] == method:
+                        if f[1] == 0:
+                            fake.failures.remove(f)
+                            return self._reply(f[2], {"ok": False, **f[3]})
+                        f[1] -= 1
+                        break
                 fake.calls.append((prefix, method, params))
                 result = fake.dispatch(method, params)
                 self._reply(200, {"ok": True, "result": result})
@@ -69,6 +77,13 @@ class FakeTelegram:
         return True
 
     # helpers for the tests
+    def fail(self, method, code, description="Bad Gateway", after=0, retry_after=None):
+        """The (after+1)-th next call to `method` fails with HTTP `code`."""
+        body = {"error_code": code, "description": description}
+        if retry_after is not None:
+            body["parameters"] = {"retry_after": retry_after}
+        self.failures.append([method, after, code, body])
+
     def push_message(self, user_id, text, chat_type="private", username=None):
         self._push({"message": {"message_id": 1, "from": {"id": user_id, "username": username or f"u{user_id}"},
                                 "chat": {"id": user_id, "type": chat_type}, "text": text}})
@@ -129,7 +144,7 @@ class Ln2ocDB:
         fee = amount * 7 // 1000
         row = dict(payment_hash=f"{self._n:064x}", preimage="ab" * 32, btc_address=f"{address}{self._n}",
                    amount_sat=amount, gross_sat=amount - fee, operator_fee_sat=fee - community_fee,
-                   community_fee_sat=community_fee, community_id=community_id, invoice="lnbcrt1secretinvoice",
+                   community_fee_sat=community_fee, community_id=community_id, invoice=f"lnbcrt{amount}n1testinvoice{self._n}",
                    status=status, created_at=_now(), updated_at=_now())
         row.update(fields)
         cur = self.conn.execute(f"INSERT INTO swaps ({','.join(row)}) VALUES ({','.join('?' * len(row))})",
@@ -167,6 +182,8 @@ class FakeLnd:
         from ln2oc_watchdog.lnd import LndSnapshot
         self.snap = LndSnapshot(synced=True, block_height=100, spendable_sat=1_000_000)
         self.down = False
+        from ln2oc_watchdog.lnd import Balances
+        self.bal = Balances(onchain_confirmed_sat=1_000_000, onchain_unconfirmed_sat=850_000, ln_local_sat=2_500_000)
         self.invoices: dict[str, str] = {}  # payment_hash -> state; default CANCELED
         self.lookups = 0
 
@@ -175,6 +192,12 @@ class FakeLnd:
         if self.down:
             raise LndDown("UNAVAILABLE: connection refused")
         return self.snap
+
+    def balances(self):
+        from ln2oc_watchdog.lnd import Balances, LndDown
+        if self.down:
+            raise LndDown("UNAVAILABLE: connection refused")
+        return self.bal
 
     def invoice_state(self, payment_hash):
         self.lookups += 1
@@ -214,6 +237,7 @@ def cfg(tmp_path, tg, ln2oc, db):
     control.mkdir()
     return load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": f"{ADMIN}, {ADMIN2}, @{OPERATOR_NAME}",
                  "WATCHDOG_STATE_FILE": str(control / "watchdog-users.json"),
+                 "WATCHDOG_MONITOR_FILE": str(control / "watchdog-monitor.json"),
                  "TELEGRAM_API_URL": tg.url, "WATCHDOG_DB_PATH": db.path,
                  "WATCHDOG_HALT_FILE": str(control / "HALT"), "WATCHDOG_LN2OC_URL": ln2oc.url,
                  "WATCHDOG_POLL_SECONDS": "1"})

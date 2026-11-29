@@ -195,6 +195,9 @@ def test_polar_kross_read_only(cfg, tg, db):
     lnd = ReadOnlyLnd("127.0.0.1:10001", f"{MACAROONS}/readonly.macaroon", f"{POLAR}/tls.cert", "localhost")
     snap = lnd.snapshot()
     assert snap.block_height > 0 and snap.spendable_sat > 0
+    bal = lnd.balances()  # WalletBalance + ChannelBalance with the read-only macaroon
+    assert bal.onchain_confirmed_sat > 0 and bal.ln_local_sat > 0
+    assert bal.total_sat == bal.onchain_confirmed_sat + bal.onchain_unconfirmed_sat + bal.ln_local_sat
     with pytest.raises(LndDown, match="NOT_FOUND|unable to locate"):
         lnd.invoice_state("00" * 32)
     w = Watchdog(cfg.__class__(**{**cfg.__dict__, "lnd_host": "127.0.0.1:10001",

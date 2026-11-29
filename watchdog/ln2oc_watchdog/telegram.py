@@ -7,7 +7,13 @@ import urllib.request
 
 
 class TelegramError(Exception):
-    pass
+    """transient: worth waiting and retrying (network, 5xx, 429 Too Many Requests).
+    Anything else (a bad token, a malformed request) is a bug or a misconfiguration."""
+
+    def __init__(self, message: str, transient: bool = False, retry_after: int | None = None):
+        super().__init__(message)
+        self.transient = transient
+        self.retry_after = retry_after
 
 
 class Telegram:
@@ -24,12 +30,15 @@ class Telegram:
                 body = json.loads(resp.read())
         except urllib.error.HTTPError as e:  # Telegram explains errors in the body
             try:
-                desc = json.loads(e.read()).get("description")
+                err = json.loads(e.read())
             except Exception:
-                desc = None
-            raise TelegramError(f"{method}: HTTP {e.code}: {desc}") from None
+                err = {}
+            retry_after = (err.get("parameters") or {}).get("retry_after")
+            raise TelegramError(f"{method}: HTTP {e.code}: {err.get('description')}",
+                                transient=e.code == 429 or e.code >= 500,
+                                retry_after=retry_after if type(retry_after) is int else None) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise TelegramError(f"{method}: {type(e).__name__}: {getattr(e, 'reason', e)}") from None
+            raise TelegramError(f"{method}: {type(e).__name__}: {getattr(e, 'reason', e)}", transient=True) from None
         if not body.get("ok"):
             raise TelegramError(f"{method}: {body.get('description')}")
         return body["result"]

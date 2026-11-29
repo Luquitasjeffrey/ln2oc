@@ -16,6 +16,7 @@ class Config:
     allowed_ids: frozenset[int]        # TELEGRAM_ALLOWED_USERS: numeric ids...
     allowed_usernames: frozenset[str]  # ...and @usernames (lowercase, no "@"), bound to an id on first use
     state_file: str                    # username -> id bindings (see users.py)
+    monitor_file: str                  # what has been reported (see monitor.py)
     api_url: str          # Bot API base URL (a fake server in the tests)
     test_env: bool        # Telegram's test environment: /bot<token>/test/<method>
     db_path: str          # ln2oc's SQLite, opened read-only
@@ -84,11 +85,13 @@ def load(env=os.environ) -> Config:
 
     halt_file = env.get("WATCHDOG_HALT_FILE", "/control/HALT")
     state_file = env.get("WATCHDOG_STATE_FILE", "/control/watchdog-users.json")
+    monitor_file = env.get("WATCHDOG_MONITOR_FILE", "/control/watchdog-monitor.json")
     db_path = env.get("WATCHDOG_DB_PATH", "/data/ln2oc.db")
     if errors:
         raise ConfigError("; ".join(errors))
     return Config(token=token, allowed_ids=frozenset(ids),
-                  allowed_usernames=frozenset(usernames), state_file=state_file, api_url=api_url, test_env=test_env == "1",
+                  allowed_usernames=frozenset(usernames), state_file=state_file, monitor_file=monitor_file,
+                  api_url=api_url, test_env=test_env == "1",
                   db_path=db_path, halt_file=halt_file, ln2oc_url=ln2oc_url, poll_seconds=int(poll),
                   held_alert_minutes=held_alert,
                   lnd_host=env.get("WATCHDOG_LND_GRPC_HOST", "lnd:10009"),
