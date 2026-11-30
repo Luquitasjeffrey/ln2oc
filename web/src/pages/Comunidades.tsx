@@ -57,7 +57,7 @@ export default function Comunidades() {
           <li>
             <h3>El operador te registra y te da tu handle</h3>
             <p>
-              El handle es el nombre de tu comunidad: minúsculas, números y guiones, hasta 32 caracteres. Por ejemplo, <code>mi-comunidad</code>. No hay que firmar nada ni bloquear fondos.
+              El handle es el nombre de tu comunidad: minúsculas, números y guiones (no al principio ni al final), hasta 32 caracteres; también es tu subdominio. Por ejemplo, <code>mi-comunidad</code>. No hay que firmar nada ni bloquear fondos.
             </p>
           </li>
           <li>

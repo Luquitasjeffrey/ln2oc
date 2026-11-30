@@ -38,7 +38,7 @@ def init_db():
 def verify_schema():
     """Fail loud if the on-disk schema does not match the models (there are no
     migrations: an old database must be migrated or archived by hand)."""
-    from sqlalchemy import inspect
+    from sqlalchemy import CheckConstraint, inspect
     import app.models  # noqa: F401
 
     insp = inspect(engine)
@@ -51,4 +51,13 @@ def verify_schema():
             raise RuntimeError(
                 f"Schema mismatch for table {table.name!r}: missing={sorted(expected - on_disk)}, "
                 f"unexpected={sorted(on_disk - expected)}. Refusing to start."
+            )
+        # The CHECKs guard data too (e.g. a community name must be a DNS label): a database
+        # created before one was added lacks it, and would silently accept anything.
+        on_disk_checks = {c["name"] for c in insp.get_check_constraints(table.name)}
+        expected_checks = {c.name for c in table.constraints if isinstance(c, CheckConstraint)}
+        if on_disk_checks != expected_checks:
+            raise RuntimeError(
+                f"CHECK constraints mismatch for table {table.name!r}: missing={sorted(expected_checks - on_disk_checks)}, "
+                f"unexpected={sorted(on_disk_checks - expected_checks)}. Refusing to start."
             )

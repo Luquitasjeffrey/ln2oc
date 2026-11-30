@@ -5,11 +5,12 @@ import hashlib
 import os
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.community import CommunityError, owed_sat, record_withdrawal, register
 from app.config import Settings, settings
 from app.fees import calculate_gross, split_service_fee
-from app.models import Swap, SwapStatus
+from app.models import Community, Swap, SwapStatus
 from tests.conftest import get_swap, mine_blocks, new_dest_address, tick_until
 
 REGTEST_ADDR = "bcrt1qac9zasaevp62vwnnuylkm3vsy99gxahlm5n0tz"
@@ -57,10 +58,45 @@ def test_invalid_community_fee_rate_refuses_to_start(rate):
 # --------------------------------------------------------------------- registry and debt
 
 
-@pytest.mark.parametrize("name", ["", "MiComunidad", "mi comunidad", "a&b", "x" * 33, "ñandú"])
+# Not DNS labels (or not lowercase), so neither a valid subdomain nor a valid name.
+_BAD_NAMES = ["", "MiComunidad", "mi comunidad", "a&b", "x" * 33, "ñandú", "-abc", "abc-", "-",
+              "xn--abc", "ab--c", "a.b", "a_b"]
+
+
+@pytest.mark.parametrize("name", _BAD_NAMES)
 def test_register_rejects_invalid_names(env, name):
     with env["Session"]() as db, pytest.raises(CommunityError, match="invalid name"):
         register(db, name, "contact")
+
+
+@pytest.mark.parametrize("name", ["a", "9", "mi-comunidad", "a--b", "x" * 32])
+def test_register_accepts_dns_labels(env, name):
+    with env["Session"]() as db:
+        assert register(db, name, "contact").name == name
+
+
+@pytest.mark.parametrize("name", _BAD_NAMES)
+def test_database_refuses_invalid_names_inserted_by_hand(env, name):
+    """The CHECK constraint: not even a row inserted bypassing register() gets in."""
+    with env["Session"]() as db, pytest.raises(IntegrityError, match="ck_communities_name_dns_label"):
+        db.add(Community(name=name, contact="contact"))
+        db.commit()
+
+
+def test_database_without_the_name_check_refuses_to_start(tmp_path, monkeypatch):
+    """A database created before the CHECK existed must not start (no migrations)."""
+    from sqlalchemy import create_engine
+    from app import db as app_db
+    engine = create_engine(f"sqlite:///{tmp_path}/old.db")
+    with engine.begin() as conn:
+        for table in app_db.Base.metadata.sorted_tables:
+            if table.name != "communities":
+                table.create(conn)
+        conn.exec_driver_sql("CREATE TABLE communities (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                             "name VARCHAR(32) NOT NULL UNIQUE, contact TEXT NOT NULL, created_at DATETIME NOT NULL)")
+    monkeypatch.setattr(app_db, "engine", engine)
+    with pytest.raises(RuntimeError, match="missing=\\['ck_communities_name_dns_label'\\]"):
+        app_db.verify_schema()
 
 
 @pytest.mark.parametrize("name", ["www", "api", "docs", "lnd", "testnet"])

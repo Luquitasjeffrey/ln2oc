@@ -10,6 +10,7 @@ from sqlalchemy import (
     Enum,
     Index,
     ForeignKey,
+    CheckConstraint,
 )
 from app.db import Base
 
@@ -80,6 +81,16 @@ class Community(Base):
     of the service fee. Registered by hand (scripts/register_community.sh) and paid by
     hand: what we owe is derived, never stored (app.community.owed_sat)."""
     __tablename__ = "communities"
+    # The name is a DNS label (<address>@<name>.<domain>), enforced by the database too: a
+    # row inserted by hand cannot hold uppercase or anything else. Same rule as
+    # app.community.valid_name: 1-32 of a-z 0-9 '-', no '-' at either end, and no '--' at
+    # positions 3-4 (that is the "xn--" punycode form, shown as unicode by browsers).
+    __table_args__ = (CheckConstraint(
+        "length(name) BETWEEN 1 AND 32"
+        " AND name NOT GLOB '*[^a-z0-9-]*'"
+        " AND name NOT GLOB '-*' AND name NOT GLOB '*-'"
+        " AND substr(name, 3, 2) <> '--'",
+        name="ck_communities_name_dns_label"),)
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(32), unique=True, nullable=False)  # public slug: ?community=<name>

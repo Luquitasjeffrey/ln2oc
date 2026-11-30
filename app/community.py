@@ -15,8 +15,10 @@ from sqlalchemy.orm import Session
 from app.models import Community, CommunityWithdrawal, Swap, SwapStatus
 
 # Goes into URLs as is: lowercase like a Lightning Address name, nothing to escape.
-NAME_RULE = "1-32 characters: a-z, 0-9 and '-'"
-_NAME_RE = re.compile(r"[a-z0-9-]{1,32}")
+# A DNS label too (<address>@<name>.<domain>); the database enforces the same rule
+# (models.Community): no '-' at either end, no '--' at positions 3-4 (punycode "xn--").
+NAME_RULE = "1-32 characters: a-z, 0-9 and '-', not at either end, no '--' as 3rd-4th"
+_NAME_RE = re.compile(r"(?!..--)[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
 # A name is also a subdomain (<address>@<name>.<domain>): never one we use, or might, for
 # something else.
 RESERVED_NAMES = frozenset({

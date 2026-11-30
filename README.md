@@ -66,7 +66,7 @@ Si corrés un exchange P2P (por ejemplo, un nodo de Mostro), una wallet o un sis
 Cómo crear tu comunidad:
 
 1. **Contactá al operador** de la instancia y dejale un contacto (Telegram, mail…), solo para coordinar los pagos.
-2. **El operador te registra y te da tu handle**: el nombre de tu comunidad, en minúsculas, números y guiones (por ejemplo `mi-comunidad`).
+2. **El operador te registra y te da tu handle**: el nombre de tu comunidad, en minúsculas, números y guiones, sin guion al principio ni al final (por ejemplo `mi-comunidad`; también es tu subdominio).
 3. **Agregá el handle en tu integración**: tu servicio resuelve la Lightning Address del usuario como siempre y le suma `?community=<handle>` a la URL de LNURL-pay:
    ```text
    GET https://ln2oc.com/.well-known/lnurlp/bc1q…?community=mi-comunidad
@@ -136,7 +136,7 @@ También por **subdominio**: `bc1q…@mi-comunidad.ln2oc.com` funciona con cualq
 Cada swap guarda `community_id`, `operator_fee_sat` y `community_fee_sat`. Lo que se le debe a una comunidad es la suma de `community_fee_sat` de sus swaps `SUCCESS` menos lo que ya le pagaste. **El pago es manual**: el alta y el registro de los pagos se hacen con dos scripts interactivos que corren dentro del contenedor:
 
 ```bash
-scripts/register_community.sh            # pide name (a-z, 0-9, '-') y contact (texto libre)
+scripts/register_community.sh            # pide name (etiqueta DNS: a-z, 0-9, '-' no en las puntas) y contact
 scripts/withdraw_community_earnings.sh   # muestra lo adeudado; si pagás ahora, lo registra
 ```
 
