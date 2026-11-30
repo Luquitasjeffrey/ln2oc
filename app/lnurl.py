@@ -1,7 +1,7 @@
 """LNURL-Pay endpoints. Plain `def` handlers: FastAPI runs them in its thread pool."""
 import logging
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -27,20 +27,41 @@ def _error(status_code: int, reason: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"status": "ERROR", "reason": reason}, headers=_CORS)
 
 
+def host_community(host: str) -> str | None:
+    """The community named by the Host the wallet resolved: DOMAIN → none,
+    <name>.DOMAIN → name (checked later like ?community=). Any other Host is an error:
+    nothing reaches here by a name we do not serve on purpose."""
+    host, domain = host.lower(), settings.DOMAIN.lower()
+    if host == domain:
+        return None
+    name, dot, rest = host.partition(".")
+    if not (dot and name and rest == domain):
+        raise SwapError(f"Unknown host {host!r}: use {domain} or <community>.{domain}")
+    return name
+
+
 @router.get("/.well-known/lnurlp/{btc_address}")
 def lnurlp_metadata(
     btc_address: str,
+    request: Request,
     community: str | None = Query(None, description="Community the payer comes through (cooperative hook)"),
     db: Session = Depends(get_db),
 ):
     """
     LNURL-Pay step 1. Lightning Address: <bitcoin address>@<domain>.
-    A plain wallet sends nothing else. An integrating service may add ?community=<name>:
-    it is checked here and carried in the callback, the only thing that changes.
+    A plain wallet sends nothing else. A community comes either from an integrating
+    service adding ?community=<name>, or from the address itself:
+    <bitcoin address>@<name>.<domain>. Either way it is checked here and carried in the
+    callback; the subdomain also goes into text/identifier (the address the wallet used).
     """
     if is_halted():
         return _error(503, "Service halted")
     try:
+        subdomain = host_community(request.headers.get("host", ""))
+        if subdomain is not None and community is not None and community != subdomain:
+            raise SwapError(f"Community {community!r} does not match the subdomain {subdomain!r}")
+        if community is None:
+            community = subdomain
         resolve_community(db, community)
     except SwapError as e:
         return _error(e.status_code, e.message)
@@ -52,7 +73,8 @@ def lnurlp_metadata(
     callback_url = f"{base_url}/lnurlp/cb?btc_address={btc_address}"
     if community is not None:
         callback_url += f"&community={community}"  # a valid name: nothing to escape
-    metadata_json = f'[["text/plain", "Swap out BTC to {btc_address}"], ["text/identifier", "{btc_address}@{settings.DOMAIN}"]]'
+    host = settings.DOMAIN if subdomain is None else f"{subdomain}.{settings.DOMAIN}"
+    metadata_json = f'[["text/plain", "Swap out BTC to {btc_address}"], ["text/identifier", "{btc_address}@{host}"]]'
 
     return _ok({
         "tag": "payRequest",

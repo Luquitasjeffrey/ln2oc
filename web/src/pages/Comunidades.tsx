@@ -75,6 +75,9 @@ export default function Comunidades() {
             <p>
               Si el handle no existe o está mal escrito, la respuesta es un error 400: te enterás enseguida en vez de perder tu parte sin saberlo.
             </p>
+            <p>
+              <b>Sin tocar código</b>: el handle también va como subdominio de la Lightning Address, <code>bc1q…@mi-comunidad.{info.domain}</code>. Anda con cualquier wallet, sin integración. El contra: depende de que tu usuario la escriba así, y tu comunidad queda a la vista en la dirección.
+            </p>
           </li>
           <li>
             <h3>Cobrá lo acumulado</h3>
@@ -101,7 +104,7 @@ export default function Comunidades() {
       <section className="read" aria-labelledby="h-users">
         <h2 id="h-users">Para tus usuarios no cambia nada</h2>
         <ul className="facts">
-          <li><b>Usan la misma Lightning Address</b>: <code>bc1q…@{info.domain}</code>. El handle lo agrega tu servicio, no ellos.</li>
+          <li><b>Usan la misma Lightning Address</b>: <code>bc1q…@{info.domain}</code>. El handle lo agrega tu servicio, no ellos (salvo que usen la variante por subdominio).</li>
           <li><b>Pagan lo mismo y reciben lo mismo</b>: tu parte sale de la comisión del operador.</li>
           <li>
             <b>Una wallet común sigue funcionando</b> sin el parámetro: es un hook cooperativo sobre LNURL, opcional. Sin <code>?community=</code> la respuesta es idéntica a la de siempre, y el operador se queda la comisión completa.

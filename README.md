@@ -72,6 +72,8 @@ Cómo crear tu comunidad:
    GET https://ln2oc.com/.well-known/lnurlp/bc1q…?community=mi-comunidad
    ```
    El servicio lo arrastra al callback y el swap queda asociado a tu comunidad. Un handle inexistente da error 400.
+
+   **Sin tocar código**: también vale el handle como subdominio de la Lightning Address, `bc1q…@mi-comunidad.ln2oc.com`. Anda con cualquier wallet; el contra es que depende de que tu usuario la escriba así.
 4. **Cobrá lo acumulado**: el operador te liquida a mano lo adeudado de tus swaps exitosos; le pasás una invoice o una Lightning Address.
 
 Para tus usuarios no cambia nada: usan la misma `bc1q…@ln2oc.com`, pagan lo mismo y reciben lo mismo. Una wallet común que no manda el parámetro sigue funcionando igual. En qué confiás: en el operador, para la cuenta y el pago (es una deuda de palabra, no un pago automático).
@@ -128,6 +130,8 @@ Un proveedor de servicios Lightning con muchos usuarios (un exchange como un nod
 | Para el usuario (antes de minería) | 99.300 | 99.300 |
 
 Es un **hook cooperativo** sobre LNURL-pay: el integrador arma la URL agregando `?community=<name>` (por ejemplo `https://ln2oc.com/.well-known/lnurlp/bc1q…?community=mi-comunidad`), y el servicio lo arrastra al callback. Una wallet común no manda nada y no ve ninguna diferencia. Una comunidad inexistente da error 400.
+
+También por **subdominio**: `bc1q…@mi-comunidad.ln2oc.com` funciona con cualquier wallet, sin código en el integrador. La comunidad sale del `Host` (`DOMAIN` → ninguna, `<name>.DOMAIN` → esa; cualquier otro `Host` → 400), el `text/identifier` de la metadata lleva el subdominio y el callback es el de siempre, con `&community=`. Subdominio y `?community=` distintos → 400. Hace falta un DNS comodín y la regla `*.ln2oc.com` del túnel (`docs/prod.md`); los nombres que son o pueden ser subdominios del servicio (`www`, `api`, `docs`, `lnd`…) no se pueden registrar.
 
 Cada swap guarda `community_id`, `operator_fee_sat` y `community_fee_sat`. Lo que se le debe a una comunidad es la suma de `community_fee_sat` de sus swaps `SUCCESS` menos lo que ya le pagaste. **El pago es manual**: el alta y el registro de los pagos se hacen con dos scripts interactivos que corren dentro del contenedor:
 
@@ -312,7 +316,7 @@ Parámetros disponibles en [.env](file:///home/lucas/proj/ln2oc/.env):
 | `INVOICE_POLL_INTERVAL_SECONDS` | Cada cuánto se consultan todas las invoices pendientes, de a una (1–600) | `60` |
 | `WORKER_RETRY_INTERVAL_SECONDS` | Reintento mientras hay pagos retenidos o LND no responde | `2` |
 | `MAX_PENDING_SWAPS` | Swaps `PENDING` + `INVOICE_HOLD` máximos (1–1000); por encima se rechazan swaps nuevos. Acota también el tamaño de la tx | `1000` |
-| `DOMAIN` | Dominio para metadatos de Lightning Address | `127.0.0.1:8000` |
+| `DOMAIN` | Dominio público de la Lightning Address (metadata, y `Host` esperado: `DOMAIN` o `<comunidad>.DOMAIN`, otro → 400) | `127.0.0.1:8000` |
 | `EXTERNAL_URL` | URL pública o base del servicio | `http://127.0.0.1:8000` |
 | `DATABASE_URL` | Conexión SQLAlchemy a la base SQLite | `sqlite:///./ln2oc.db` |
 | `FRONTEND_URL` | Sitio web (lo sirve otro servidor); `GET /` redirige acá. Sin valor, `/` da 404 | — |

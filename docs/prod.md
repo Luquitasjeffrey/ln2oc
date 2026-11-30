@@ -23,13 +23,13 @@ Servicios del compose (`COMPOSE_PROJECT_NAME=ln2oc-prod`, `COMPOSE_PROFILES=lnd`
 | `cloudflared` | túnel de Cloudflare (perfil `tunnel`) | ninguno |
 | `watchdog` | bot de Telegram (perfil `watchdog`): avisa y ofrece `/halt`, no mueve fondos | ninguno |
 
-Afuera se entra solo por el túnel: `/.well-known/lnurlp/`, `/lnurlp/` y `/api/` → `ln2oc:8000`; el resto → `web:8080`.
+Afuera se entra solo por el túnel: `/.well-known/lnurlp/`, `/lnurlp/` y `/api/` → `ln2oc:8000`; el resto → `web:8080`. En los subdominios (`<comunidad>.ln2oc.com`, comunidad por subdominio) solo `/.well-known/lnurlp/` → `ln2oc:8000`; el resto, 404.
 
 ## Túnel de Cloudflare y DNS
 
 - Túnel **manejado localmente** `ln2oc` (`135e26ce-e011-47fe-a969-fb9c23254dac`), creado con `cloudflared tunnel create ln2oc` usando el `~/.cloudflared/cert.pem` de la cuenta. Las credenciales quedan en `~/.cloudflared/135e26ce-….json` (fuera del repo) y se montan desde `CLOUDFLARED_CREDENTIALS`. Ingress versionado en `deploy/cloudflared/config.yml`.
 - **Un solo conector a la vez.** Si dos compose (dev y prod) corren `cloudflared` con las mismas credenciales, Cloudflare reparte el tráfico entre los dos: las Lightning Address caerían a veces en regtest y a veces en mainnet. Al pasar a prod: `docker compose stop cloudflared` en el checkout de dev y sacar `tunnel` de su `COMPOSE_PROFILES`.
-- DNS (zona `ln2oc.com` en Cloudflare; los nameservers de Dynadot ya apuntan ahí): `ln2oc.com` y `www` son CNAME proxied a `135e26ce-….cfargotunnel.com`. Redirect Rule `www` → raíz (301, conserva query). "Always Use HTTPS" prendido. Bot Fight Mode apagado (bloquearía a las wallets que consultan LNURL).
+- DNS (zona `ln2oc.com` en Cloudflare; los nameservers de Dynadot ya apuntan ahí): `ln2oc.com` y `www` son CNAME proxied a `135e26ce-….cfargotunnel.com`. Redirect Rule `www` → raíz (301, conserva query). "Always Use HTTPS" prendido. **Comunidades por subdominio**: un CNAME comodín `*` proxied al mismo `135e26ce-….cfargotunnel.com` (a mano en el panel; Universal SSL ya cubre `*.ln2oc.com`, un nivel). Los registros explícitos (`www`, `testnet`) le ganan al comodín. ln2oc saca la comunidad del `Host`: un `Host` que no sea `DOMAIN` ni `<comunidad>.DOMAIN` da 400, así que `DOMAIN` tiene que ser exactamente el dominio público. Bot Fight Mode apagado (bloquearía a las wallets que consultan LNURL).
 - No usar `cloudflared tunnel route dns`: el `cert.pem` es de la zona de otro proyecto y crearía el registro ahí.
 
 ## LND

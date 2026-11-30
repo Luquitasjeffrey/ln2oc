@@ -408,7 +408,7 @@ export default function Arquitectura() {
                   app/lnurl.py
                 </td>
                 <td>
-                  Endpoints LNURL-pay. Validan dirección y monto, y devuelven la hold invoice. Un <code>?community=&lt;handle&gt;</code> opcional se valida y viaja al callback; sin él, la respuesta es la de siempre.
+                  Endpoints LNURL-pay. Validan dirección y monto, y devuelven la hold invoice. Un <code>?community=&lt;handle&gt;</code> opcional (o el handle como subdominio, del <code>Host</code>) se valida y viaja al callback; sin él, la respuesta es la de siempre.
                 </td>
               </tr>
               <tr>

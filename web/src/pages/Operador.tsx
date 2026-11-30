@@ -239,7 +239,7 @@ export default function Operador() {
           Un exchange, una wallet o un sistema de pagos Lightning te trae sus usuarios, y a cambio le corresponde <code>COMMUNITY_FEE_RATE</code> (0,1 % por defecto) de cada swap que llega por ella. Sale de tu comisión: el usuario paga lo mismo, y vos te quedás con 0,6 % en esos swaps.
         </p>
         <p>
-          El community leader te contacta, y vos lo registrás y le das su <b>handle</b>: el nombre de la comunidad, por ejemplo <code>mi-comunidad</code>. Su servicio lo agrega a cada pedido LNURL (<code>?community=mi-comunidad</code>). Cada swap guarda <code>operator_fee_sat</code> y <code>community_fee_sat</code>, y lo adeudado es la suma de los swaps <code>SUCCESS</code> de esa comunidad menos lo que ya le pagaste.
+          El community leader te contacta, y vos lo registrás y le das su <b>handle</b>: el nombre de la comunidad, por ejemplo <code>mi-comunidad</code>. Su servicio lo agrega a cada pedido LNURL (<code>?community=mi-comunidad</code>), o sus usuarios lo usan como subdominio (<code>{"bc1q…@mi-comunidad.<tu dominio>"}</code>; necesita el DNS comodín y la regla del túnel). Cada swap guarda <code>operator_fee_sat</code> y <code>community_fee_sat</code>, y lo adeudado es la suma de los swaps <code>SUCCESS</code> de esa comunidad menos lo que ya le pagaste.
         </p>
         <pre><span className="c">{"# alta: pide el handle (a-z, 0-9, '-') y un contacto en texto libre"}</span>{"\nscripts/register_community.sh\n"}<span className="c">{"# cuánto le debés; si pagás ahora, registra el pago"}</span>{"\nscripts/withdraw_community_earnings.sh"}</pre>
         <p>

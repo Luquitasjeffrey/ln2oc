@@ -12,4 +12,10 @@ ingress:
     service: http://ln2oc:8000
   - hostname: ln2oc.com
     service: http://web:8080
+  # Comunidad por subdominio: <dirección>@<comunidad>.ln2oc.com. Solo el well-known (el
+  # callback vuelve al dominio principal). cloudflared manda el Host original y ln2oc saca
+  # la comunidad de ahí. DNS: CNAME comodín "*" (ver docs/prod.md).
+  - hostname: "*.ln2oc.com"
+    path: ^/\.well-known/lnurlp/
+    service: http://ln2oc:8000
   - service: http_status:404

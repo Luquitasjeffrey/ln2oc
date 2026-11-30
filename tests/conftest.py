@@ -139,7 +139,7 @@ async def client(env):
 
     app.dependency_overrides[get_db] = override_get_db
     transport = httpx.ASGITransport(app=app)  # does not run the lifespan (no global worker)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
+    async with httpx.AsyncClient(transport=transport, base_url=f"http://{settings.DOMAIN}") as c:
         yield c
     app.dependency_overrides.clear()
 

@@ -63,6 +63,12 @@ def test_register_rejects_invalid_names(env, name):
         register(db, name, "contact")
 
 
+@pytest.mark.parametrize("name", ["www", "api", "docs", "lnd", "testnet"])
+def test_register_rejects_reserved_subdomains(env, name):
+    with env["Session"]() as db, pytest.raises(CommunityError, match="reserved name"):
+        register(db, name, "contact")
+
+
 def test_register_rejects_duplicates_and_empty_contact(env):
     _community(env)
     with env["Session"]() as db:
@@ -144,6 +150,59 @@ async def test_unknown_or_invalid_community_is_400(env, client, name):
     assert res.status_code == 400 and "Unknown community" in res.json()["reason"]
     with env["Session"]() as db:
         assert db.query(Swap).count() == 0
+
+
+# --------------------------------------------------------------------- subdomain: <address>@<name>.DOMAIN
+
+
+def _at(name):
+    return {"host": f"{name}.{settings.DOMAIN}"}
+
+
+@pytest.mark.asyncio
+async def test_subdomain_is_the_community_and_the_identifier(env, client):
+    """<address>@mi-comunidad.DOMAIN: same as ?community=mi-comunidad, except that
+    text/identifier is the address the wallet resolved."""
+    _community(env)
+    by_query = (await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}?community=mi-comunidad")).json()
+    res = await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}", headers=_at("mi-comunidad"))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body.pop("metadata") == (f'[["text/plain", "Swap out BTC to {REGTEST_ADDR}"], '
+                                    f'["text/identifier", "{REGTEST_ADDR}@mi-comunidad.{settings.DOMAIN}"]]')
+    by_query.pop("metadata")
+    assert body == by_query  # the callback carries &community=mi-comunidad, on the main domain
+    # Both ways at once, naming the same community: fine.
+    both = await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}?community=mi-comunidad", headers=_at("mi-comunidad"))
+    assert both.status_code == 200 and both.json()["callback"] == body["callback"]
+
+
+@pytest.mark.asyncio
+async def test_host_is_case_insensitive(env, client):
+    _community(env)
+    res = await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}", headers={"host": f"MI-Comunidad.{settings.DOMAIN.upper()}"})
+    assert res.status_code == 200, res.text
+    assert f"@mi-comunidad.{settings.DOMAIN.lower()}" in res.json()["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_subdomain_and_query_naming_different_communities_is_400(env, client):
+    _community(env)
+    _community(env, "otra")
+    res = await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}?community=otra", headers=_at("mi-comunidad"))
+    assert res.status_code == 400 and "does not match the subdomain" in res.json()["reason"]
+    assert res.headers["access-control-allow-origin"] == "*"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["no-existe.{d}", "www.{d}", "a.mi-comunidad.{d}", "Mi_Comunidad.{d}",
+                                  ".{d}", "otro-dominio.com", "mi-comunidad.otro-dominio.com", "x{d}", "testserver"])
+async def test_unknown_subdomain_or_host_is_400(env, client, host):
+    _community(env)
+    res = await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}", headers={"host": host.format(d=settings.DOMAIN)})
+    assert res.status_code == 400
+    assert res.json()["reason"].startswith(("Unknown host", "Unknown community"))
+    assert res.headers["access-control-allow-origin"] == "*"
 
 
 @pytest.mark.asyncio

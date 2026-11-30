@@ -44,7 +44,7 @@ export default function Desarrolladores() {
             <tbody>
               <tr>
                 <td><code>{"GET /.well-known/lnurlp/{dirección}"}</code></td>
-                <td>LNURL-pay, paso 1 (LUD-06/16). Opcional: <code>?community=&lt;handle&gt;</code>, que se valida y viaja al callback.</td>
+                <td>LNURL-pay, paso 1 (LUD-06/16). Opcional: <code>?community=&lt;handle&gt;</code>, o el handle como subdominio (<code>{"<handle>.<dominio>"}</code>, sale del <code>Host</code>); se valida y viaja al callback. Un <code>Host</code> que no sea el dominio ni un subdominio de comunidad da 400.</td>
               </tr>
               <tr>
                 <td><code>GET /lnurlp/cb?btc_address=…&amp;amount=…</code></td>

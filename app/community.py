@@ -1,5 +1,5 @@
 """Communities: Lightning services that send us their users (?community=<name> in the
-LNURL-pay request) and are owed a share of the service fee of every SUCCESS swap.
+LNURL-pay request, or the subdomain of the Lightning Address: <address>@<name>.<domain>) and are owed a share of the service fee of every SUCCESS swap.
 
 Nothing here moves money: the operator pays each community by hand and records it as a
 withdrawal. What is owed is derived from the swaps, never kept as a counter:
@@ -17,6 +17,13 @@ from app.models import Community, CommunityWithdrawal, Swap, SwapStatus
 # Goes into URLs as is: lowercase like a Lightning Address name, nothing to escape.
 NAME_RULE = "1-32 characters: a-z, 0-9 and '-'"
 _NAME_RE = re.compile(r"[a-z0-9-]{1,32}")
+# A name is also a subdomain (<address>@<name>.<domain>): never one we use, or might, for
+# something else.
+RESERVED_NAMES = frozenset({
+    "www", "api", "docs", "lnd", "admin", "app", "web", "static", "status", "watchdog",
+    "mail", "smtp", "ftp", "ns1", "ns2", "dev", "test", "staging",
+    "mainnet", "testnet", "testnet4", "regtest", "signet",
+})
 
 
 class CommunityError(Exception):
@@ -36,6 +43,8 @@ def get_by_name(db: Session, name: str) -> Community | None:
 def register(db: Session, name: str, contact: str) -> Community:
     if not valid_name(name):
         raise CommunityError(f"invalid name {name!r} ({NAME_RULE})")
+    if name in RESERVED_NAMES:
+        raise CommunityError(f"reserved name {name!r}: it is (or may be) a subdomain of the service")
     contact = contact.strip()
     if not contact:
         raise CommunityError("contact is required")
