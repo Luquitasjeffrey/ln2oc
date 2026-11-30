@@ -51,17 +51,16 @@ def lnurlp_metadata(
     LNURL-Pay step 1. Lightning Address: <bitcoin address>@<domain>.
     A plain wallet sends nothing else. A community comes either from an integrating
     service adding ?community=<name>, or from the address itself:
-    <bitcoin address>@<name>.<domain>. Either way it is checked here and carried in the
-    callback; the subdomain also goes into text/identifier (the address the wallet used).
+    <bitcoin address>@<name>.<domain>, which wins (?community= is then ignored). Either
+    way it is checked here and carried in the callback; the subdomain also goes into
+    text/identifier (the address the wallet used).
     """
     if is_halted():
         return _error(503, "Service halted")
     try:
         subdomain = host_community(request.headers.get("host", ""))
-        if subdomain is not None and community is not None and community != subdomain:
-            raise SwapError(f"Community {community!r} does not match the subdomain {subdomain!r}")
-        if community is None:
-            community = subdomain
+        if subdomain is not None:
+            community = subdomain  # the address the user wrote wins: ?community= is ignored
         resolve_community(db, community)
     except SwapError as e:
         return _error(e.status_code, e.message)

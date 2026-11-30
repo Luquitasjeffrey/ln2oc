@@ -172,9 +172,6 @@ async def test_subdomain_is_the_community_and_the_identifier(env, client):
                                     f'["text/identifier", "{REGTEST_ADDR}@mi-comunidad.{settings.DOMAIN}"]]')
     by_query.pop("metadata")
     assert body == by_query  # the callback carries &community=mi-comunidad, on the main domain
-    # Both ways at once, naming the same community: fine.
-    both = await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}?community=mi-comunidad", headers=_at("mi-comunidad"))
-    assert both.status_code == 200 and both.json()["callback"] == body["callback"]
 
 
 @pytest.mark.asyncio
@@ -186,12 +183,16 @@ async def test_host_is_case_insensitive(env, client):
 
 
 @pytest.mark.asyncio
-async def test_subdomain_and_query_naming_different_communities_is_400(env, client):
+@pytest.mark.parametrize("query", ["otra", "no-existe", "'Kmbalache'"])
+async def test_subdomain_wins_over_the_query(env, client, query):
+    """The address the user wrote wins: ?community= is ignored, even if invalid."""
     _community(env)
     _community(env, "otra")
-    res = await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}?community=otra", headers=_at("mi-comunidad"))
-    assert res.status_code == 400 and "does not match the subdomain" in res.json()["reason"]
-    assert res.headers["access-control-allow-origin"] == "*"
+    plain = (await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}", headers=_at("mi-comunidad"))).json()
+    res = await client.get(f"/.well-known/lnurlp/{REGTEST_ADDR}?community={query}", headers=_at("mi-comunidad"))
+    assert res.status_code == 200, res.text
+    assert res.json() == plain
+    assert plain["callback"].endswith("&community=mi-comunidad")
 
 
 @pytest.mark.asyncio
