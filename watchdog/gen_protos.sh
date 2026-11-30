@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generates the watchdog's LND stubs (lightning.proto only: GetInfo, WalletBalance,
+# Generates the watchdog's LND stubs (lightning.proto only: GetInfo, WalletBalance, GetTransactions,
 # LookupInvoice) from the repo's vendored protos into ln2oc_watchdog/lnrpc/.
 set -euo pipefail
 cd "$(dirname "$0")"

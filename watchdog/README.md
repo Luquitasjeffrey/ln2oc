@@ -2,7 +2,7 @@
 
 Bot de Telegram que **mira** una instancia de ln2oc y le avisa al operador. **No mueve fondos, ni puede**:
 
-- A LND entra **solo con `readonly.macaroon`**, y lo verifica al arrancar: decodifica el macaroon (formato binario v2 y el identifier de LND) y **no arranca** si alguna permission no es `read`, o si no lo entiende del todo (`ln2oc_watchdog/macaroon.py`). Con el `admin.macaroon` se niega. Aunque el código tuviera un bug, LND rechazaría cualquier escritura. Usa solo `GetInfo`, `WalletBalance` y `LookupInvoice`, con TLS verificado (falla cerrado).
+- A LND entra **solo con `readonly.macaroon`**, y lo verifica al arrancar: decodifica el macaroon (formato binario v2 y el identifier de LND) y **no arranca** si alguna permission no es `read`, o si no lo entiende del todo (`ln2oc_watchdog/macaroon.py`). Con el `admin.macaroon` se niega. Aunque el código tuviera un bug, LND rechazaría cualquier escritura. Usa solo `GetInfo`, `WalletBalance`, `ChannelBalance`, `LookupInvoice` y `GetTransactions` (la minería real de un payout), con TLS verificado (falla cerrado).
 - Ve la SQLite de ln2oc **de solo lectura** (volumen montado `:ro` y `mode=ro`). No lee la preimage, la raw tx, la invoice ni el `contact` de las comunidades: esas columnas ni se seleccionan.
 - Lo único que escribe es el archivo de **HALT** (`/control/HALT`) en un volumen aparte, que ln2oc monta de solo lectura.
 - No resuelve nada: informa y ofrece el botón rojo. Lo demás es manual.
@@ -17,7 +17,7 @@ A todos los `TELEGRAM_ALLOWED_USERS`, en un mensaje por vuelta (como mucho 5; si
 |---|---|
 | Swap creado | 🆕 #id, monto, destino, comunidad |
 | Pago entrante (`PENDING → INVOICE_HOLD`) | ⚡ pago retenido |
-| Pago saliente (`→ SUCCESS`) | ₿ un bloque por tx: txid, minería cobrada, sat/vB; por swap: payout y destino, invoice cobrada (bolt11 y monto), comisión cobrada y el reparto (usuario, minería, operador, comunidad); totales si hay varios; saldos on-chain, LN y total después del payout |
+| Pago saliente (`→ SUCCESS`) | ₿ un bloque por tx: txid, minería cobrada, sat/vB; por swap: payout y destino, invoice cobrada (bolt11 y monto), comisión cobrada y el reparto (usuario, minería cobrada, operador, comunidad); minería de la tx: pagada (`GetTransactions` de LND), cobrada y la diferencia para el operador; neto (usuarios, minería pagada, operador = comisión ± minería, comunidad; suma lo cobrado); saldos on-chain, LN y total después del payout |
 | Reembolso (`→ FAILED`) | ↩️ con el motivo |
 | Expirado (`PENDING → EXPIRED`) | ⌛ |
 | `MANUAL_REVIEW` | 🚨 con el error (también si salta desde `FAILED`) |
@@ -91,7 +91,7 @@ Telegram tiene servidores de prueba separados de los reales, con sus propias cue
 
 ## Tests
 
-No necesitan Telegram: levantan un servidor falso de la Bot API, un `/healthz` falso y un LND falso, y arman la DB con los modelos reales de ln2oc (`app.models`), así el SQL del watchdog se prueba contra el schema real. Con Polar presente, además: los macaroons reales de Kross (`readonly` pasa; `admin`, `invoice` y `walletkit` no) y `GetInfo`/`WalletBalance`/`LookupInvoice` contra Kross con el readonly. Para correrlos en el host hacen falta los stubs: `PYTHON=../.venv/bin/python ./gen_protos.sh`.
+No necesitan Telegram: levantan un servidor falso de la Bot API, un `/healthz` falso y un LND falso, y arman la DB con los modelos reales de ln2oc (`app.models`), así el SQL del watchdog se prueba contra el schema real. Con Polar presente, además: los macaroons reales de Kross (`readonly` pasa; `admin`, `invoice` y `walletkit` no) y `GetInfo`/`WalletBalance`/`LookupInvoice`/`GetTransactions` contra Kross con el readonly. Para correrlos en el host hacen falta los stubs: `PYTHON=../.venv/bin/python ./gen_protos.sh`.
 
 ```bash
 cd watchdog && ../.venv/bin/python -m pytest tests -q -p no:cacheprovider
@@ -103,7 +103,7 @@ cd watchdog && ../.venv/bin/python -m pytest tests -q -p no:cacheprovider
 | `ln2oc_watchdog/monitor.py` | diferencias entre lecturas → eventos (memoria acotada: solo swaps no terminales) |
 | `ln2oc_watchdog/db.py` | consultas de solo lectura; verifica al arrancar las columnas que usa |
 | `ln2oc_watchdog/control.py` | crear el HALT y `GET /healthz` |
-| `ln2oc_watchdog/lnd.py` | cliente gRPC de solo lectura (`GetInfo`, `WalletBalance`, `LookupInvoice`) |
+| `ln2oc_watchdog/lnd.py` | cliente gRPC de solo lectura (`GetInfo`, `WalletBalance`, `ChannelBalance`, `LookupInvoice`, `GetTransactions`) |
 | `ln2oc_watchdog/macaroon.py` | parser estricto del macaroon: solo permissions `read` |
 | `gen_protos.sh` | stubs de `lightning.proto` en `ln2oc_watchdog/lnrpc/` (no versionado) |
 | `ln2oc_watchdog/telegram.py` | cliente mínimo de la Bot API (`urllib`) |

@@ -77,7 +77,7 @@ def _pct(part: int, whole: int) -> str:
 
 def _split(s: dict) -> str:
     """Where the sats of a swap went."""
-    parts = [f"usuario {sats(s['payout_sat'])}", f"minería {sats(s['actual_fee_sat'])}",
+    parts = [f"usuario {sats(s['payout_sat'])}", f"minería cobrada {sats(s['actual_fee_sat'])}",
              f"operador {sats(s['operator_fee_sat'])}"]
     if s.get("community"):
         parts.append(f"comunidad {code(s['community'])} {sats(s['community_fee_sat'])}")
@@ -93,30 +93,45 @@ def balances_line(bal) -> str:
             f"<b>total {sats(bal.total_sat)}</b> sats")
 
 
-def _payout_block(swaps: list[dict], bal=None) -> list[str]:
-    """One entry per line group, so a long payout is split between swaps, never inside one."""
+def _signed(n: int) -> str:
+    return ("+" if n >= 0 else "−") + sats(abs(n))
+
+
+def _payout_block(swaps: list[dict], bal=None, paid_fee: int | None = None) -> list[str]:
+    """One entry per line group, so a long payout is split between swaps, never inside one.
+    paid_fee: the tx's real miner fee per LND (None: unknown). What the users were charged
+    for mining minus that is the operator's, on top of the commission."""
     first = swaps[0]
+    charged = sum(s["actual_fee_sat"] or 0 for s in swaps)
     out = [f"₿ <b>Payout enviado</b> {code(first['txid'])}\n"
            f"   {len(swaps)} pago(s), {sats(sum(s['payout_sat'] or 0 for s in swaps))} sats a usuarios, "
-           f"minería cobrada {sats(sum(s['actual_fee_sat'] or 0 for s in swaps))} sats "
-           f"@ {first['fee_rate_sat_vb']} sat/vB"]
+           f"minería cobrada {sats(charged)} sats @ {first['fee_rate_sat_vb']} sat/vB"]
     for s in swaps:
         fee = s["operator_fee_sat"] + s["community_fee_sat"]
         out.append(f"   #{s['id']}: {sats(s['payout_sat'])} sats → {code(s['btc_address'])}{_warnings(s)}\n"
                    f"      invoice cobrada: {sats(s['amount_sat'])} sats {code(s['invoice'])}\n"
                    f"      comisión cobrada: {sats(fee)} sats ({_pct(fee, s['amount_sat'])})\n"
                    f"      reparto: {_split(s)}")
-    if len(swaps) > 1:
-        communities: dict[str, int] = {}
-        for s in swaps:
-            if s.get("community"):
-                communities[s["community"]] = communities.get(s["community"], 0) + s["community_fee_sat"]
-        parts = [f"cobrado {sats(sum(s['amount_sat'] for s in swaps))}",
-                 f"usuarios {sats(sum(s['payout_sat'] or 0 for s in swaps))}",
-                 f"minería {sats(sum(s['actual_fee_sat'] or 0 for s in swaps))}",
-                 f"operador {sats(sum(s['operator_fee_sat'] for s in swaps))}"]
-        parts += [f"comunidad {code(name)} {sats(n)}" for name, n in sorted(communities.items())]
-        out.append("   Totales: " + " · ".join(parts))
+    commission = sum(s["operator_fee_sat"] for s in swaps)
+    if paid_fee is None:
+        out.append(f"   Minería de la tx: pagada ❔ (LND no la informó) · cobrada {sats(charged)}")
+        operator = f"operador {sats(commission)} comisión + minería ❔"
+        mining = "minería pagada ❔"
+    else:
+        gain = charged - paid_fee
+        out.append(f"   Minería de la tx: pagada {sats(paid_fee)} · cobrada {sats(charged)} · "
+                   f"{_signed(gain)} para el operador" + (" ⚠️ pagada > cobrada" if gain < 0 else ""))
+        operator = (f"<b>operador {sats(commission + gain)}</b> "
+                    f"(comisión {sats(commission)} {'+' if gain >= 0 else '−'} minería {sats(abs(gain))})")
+        mining = f"minería pagada {sats(paid_fee)}"
+    communities: dict[str, int] = {}
+    for s in swaps:
+        if s.get("community"):
+            communities[s["community"]] = communities.get(s["community"], 0) + s["community_fee_sat"]
+    parts = [f"cobrado {sats(sum(s['amount_sat'] for s in swaps))}",
+             f"usuarios {sats(sum(s['payout_sat'] or 0 for s in swaps))}", mining, operator]
+    parts += [f"comunidad {code(name)} {sats(n)}" for name, n in sorted(communities.items())]
+    out.append("   Neto: " + " · ".join(parts))
     out.append(balances_line(bal))
     return out
 
@@ -129,14 +144,19 @@ def _is_payout(e: Event) -> bool:
     return e.kind == "status" and e.swap["status"] == "SUCCESS" and e.old in ("INVOICE_HOLD", "PENDING")
 
 
-def event_lines(events: list[Event], balances=None) -> list[str]:
+def payout_txids(events: list[Event]) -> set[str]:
+    return {e.swap["txid"] for e in events if _is_payout(e) and e.swap["txid"]}
+
+
+def event_lines(events: list[Event], balances=None, tx_fees: dict[str, int] | None = None) -> list[str]:
     """One entry per event, except the swaps paid in the same tx: one block per tx.
-    balances: lnd.Balances read right after the payout (None: LND did not answer)."""
+    balances: lnd.Balances read right after the payout (None: LND did not answer).
+    tx_fees: txid -> real miner fee per LND (None or missing txid: unknown)."""
     paid = [e for e in events if _is_payout(e)]
     out = [_event_line(e) for e in events if e not in paid]
     paid.sort(key=lambda e: (e.swap["txid"] or "", e.swap["id"]))
-    for _, group in groupby(paid, key=lambda e: e.swap["txid"]):
-        out += _payout_block([e.swap for e in group], balances)
+    for txid, group in groupby(paid, key=lambda e: e.swap["txid"]):
+        out += _payout_block([e.swap for e in group], balances, (tx_fees or {}).get(txid))
     return out
 
 

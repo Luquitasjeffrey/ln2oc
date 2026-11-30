@@ -3,7 +3,7 @@ DB for new events, checks ln2oc's /healthz and (every WATCHDOG_LND_CHECK_SECONDS
 and tells the allowed users.
 
 It NEVER moves funds: LND only through a macaroon verified at startup to grant nothing
-but "read" (and only GetInfo / WalletBalance / LookupInvoice), the DB is read-only. The
+but "read" (and only GetInfo / WalletBalance / LookupInvoice / GetTransactions), the DB is read-only. The
 only thing it can change is creating the HALT file (/halt), which makes ln2oc stop.
 
 Every message goes through an outbox: a message leaves it only once Telegram accepted
@@ -126,13 +126,17 @@ class Watchdog:
 
     def check(self) -> None:
         events = self.monitor.poll()
-        balances = None
+        balances = tx_fees = None
         if fmt.has_payout(events):
             try:
                 balances = self.lnd.balances()
             except LndDown:
                 pass  # the payout is still reported; the balances line says LND did not answer
-        lines = fmt.event_lines(events, balances)
+            try:
+                tx_fees = self.lnd.tx_fees(fmt.payout_txids(events))
+            except LndDown:
+                pass  # same: the miner fee paid shows as unknown
+        lines = fmt.event_lines(events, balances, tx_fees)
 
         halt = halt_info(self.cfg.halt_file)
         if halt != self.halt:

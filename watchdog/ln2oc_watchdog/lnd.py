@@ -1,4 +1,5 @@
-"""Read-only LND client: GetInfo, WalletBalance, ChannelBalance, LookupInvoice. Nothing else.
+"""Read-only LND client: GetInfo, WalletBalance, ChannelBalance, LookupInvoice, GetTransactions.
+Nothing else.
 
 Refuses to be built unless the macaroon only grants "read" (ln2oc_watchdog.macaroon),
 so even a bug here could not move funds: LND would reject any write. TLS is always
@@ -9,6 +10,11 @@ from dataclasses import dataclass
 import grpc
 
 from ln2oc_watchdog.macaroon import require_read_only
+
+
+# How far back tx_fees looks for a payout tx: the watchdog reports a payout seconds after
+# it is sent, so a day of blocks is plenty.
+TX_LOOKBACK_BLOCKS = 144
 
 
 class LndDown(Exception):
@@ -88,3 +94,13 @@ class ReadOnlyLnd:
         """OPEN / SETTLED / CANCELED / ACCEPTED."""
         inv = self._call(self._stub.LookupInvoice, self._ln.PaymentHash(r_hash=bytes.fromhex(payment_hash_hex)))
         return self._ln.Invoice.InvoiceState.Name(inv.state)
+
+    def tx_fees(self, txids: set[str]) -> dict[str, int]:
+        """Miner fee LND recorded for each of these wallet txs (inputs - outputs; ours pay
+        it all). Looks at the unconfirmed txs and the last TX_LOOKBACK_BLOCKS blocks; a
+        txid not found there is left out."""
+        info = self._call(self._stub.GetInfo, self._ln.GetInfoRequest())
+        req = self._ln.GetTransactionsRequest(start_height=max(0, int(info.block_height) - TX_LOOKBACK_BLOCKS),
+                                              end_height=-1)
+        resp = self._call(self._stub.GetTransactions, req)
+        return {t.tx_hash: int(t.total_fees) for t in resp.transactions if t.tx_hash in txids}

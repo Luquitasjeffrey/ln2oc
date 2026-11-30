@@ -186,6 +186,7 @@ class FakeLnd:
         self.bal = Balances(onchain_confirmed_sat=1_000_000, onchain_unconfirmed_sat=850_000, ln_local_sat=2_500_000)
         self.invoices: dict[str, str] = {}  # payment_hash -> state; default CANCELED
         self.lookups = 0
+        self.fees: dict[str, int] = {}  # txid -> real miner fee; missing: not found by LND
 
     def snapshot(self):
         from ln2oc_watchdog.lnd import LndDown
@@ -198,6 +199,12 @@ class FakeLnd:
         if self.down:
             raise LndDown("UNAVAILABLE: connection refused")
         return self.bal
+
+    def tx_fees(self, txids):
+        from ln2oc_watchdog.lnd import LndDown
+        if self.down:
+            raise LndDown("UNAVAILABLE: connection refused")
+        return {t: self.fees[t] for t in txids if t in self.fees}
 
     def invoice_state(self, payment_hash):
         self.lookups += 1

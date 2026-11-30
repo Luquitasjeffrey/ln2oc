@@ -352,6 +352,7 @@ def test_payout_details_and_balances(bot, tg, db, lnd):
     db.set(b, status="INVOICE_HOLD")
     bot.run_once()
     tg.clear()
+    lnd.fees["5d" * 32] = 7_650  # real fee: 9.180 charged - 7.650 = 1.530 for the operator
     db.pay([a, b], "5d" * 32, share=4_590)
     bot.run_once()
     text = tg.texts()
@@ -360,11 +361,13 @@ def test_payout_details_and_balances(bot, tg, db, lnd):
     assert f"#{a}: 988.410 sats → <code>bcrt1qdest{a}</code>" in text
     assert "invoice cobrada: 1.000.000 sats <code>lnbcrt1000000n1testinvoice" in text
     assert "comisión cobrada: 7.000 sats (0,70 %)" in text
-    assert ("reparto: usuario 988.410 · minería 4.590 · operador 6.000 · comunidad <code>mostro</code> 1.000"
+    assert ("reparto: usuario 988.410 · minería cobrada 4.590 · operador 6.000 · comunidad <code>mostro</code> 1.000"
             in text)
-    assert "reparto: usuario 94.710 · minería 4.590 · operador 700\n" in text + "\n"  # no community
-    assert ("Totales: cobrado 1.100.000 · usuarios 1.083.120 · minería 9.180 · operador 6.700 · "
-            "comunidad <code>mostro</code> 1.000") in text
+    assert "reparto: usuario 94.710 · minería cobrada 4.590 · operador 700\n" in text + "\n"  # no community
+    assert "Minería de la tx: pagada 7.650 · cobrada 9.180 · +1.530 para el operador\n" in text
+    # adds up: 1.083.120 + 7.650 + 8.230 + 1.000 = 1.100.000
+    assert ("Neto: cobrado 1.100.000 · usuarios 1.083.120 · minería pagada 7.650 · "
+            "<b>operador 8.230</b> (comisión 6.700 + minería 1.530) · comunidad <code>mostro</code> 1.000") in text
     assert ("Saldos: on-chain 1.850.000 (850.000 sin confirmar) · LN 2.500.000 · <b>total 4.350.000</b> sats"
             in text)
 
@@ -377,6 +380,20 @@ def test_payout_is_reported_when_lnd_is_down(bot, tg, db, lnd):
     db.pay([a], "ee" * 32)
     bot.run_once()
     assert "Payout enviado" in tg.texts() and "Saldos: ❔ LND no respondió" in tg.texts()
+    assert "Minería de la tx: pagada ❔ (LND no la informó) · cobrada 200" in tg.texts()
+    assert "operador 700 comisión + minería ❔" in tg.texts()
+
+
+def test_single_payout_shows_net_and_a_loss_is_flagged(bot, tg, db, lnd):
+    a = db.add_swap(100_000, status="INVOICE_HOLD")
+    bot.run_once()
+    tg.clear()
+    lnd.fees["cc" * 32] = 250  # can't happen (ln2oc's _verify forbids it), but must be loud
+    db.pay([a], "cc" * 32)
+    bot.run_once()
+    text = tg.texts()
+    assert "Minería de la tx: pagada 250 · cobrada 200 · −50 para el operador ⚠️ pagada > cobrada" in text
+    assert "<b>operador 650</b> (comisión 700 − minería 50)" in text
 
 
 def test_big_payout_is_split_between_swaps(bot, tg, db):

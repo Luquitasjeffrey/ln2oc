@@ -227,7 +227,7 @@ export default function Arquitectura() {
           Afuera del proceso: el watchdog
         </h2>
         <p>
-          El bot de Telegram (<code>watchdog/</code>) es otro contenedor y no forma parte del proceso que mueve plata. Lee la SQLite de solo lectura, le pregunta a LND con un macaroon que verifica al arrancar (solo permissions <code>read</code>: <code>GetInfo</code>, <code>WalletBalance</code> y <code>LookupInvoice</code>) y mira el <code>/healthz</code> del API. Su única escritura es el archivo de HALT, en un volumen de control que ln2oc monta de solo lectura. El worker revisa ese archivo entre vueltas: si existe, termina el proceso sin cortar un payout, y el servicio no arranca mientras siga ahí.
+          El bot de Telegram (<code>watchdog/</code>) es otro contenedor y no forma parte del proceso que mueve plata. Lee la SQLite de solo lectura, le pregunta a LND con un macaroon que verifica al arrancar (solo permissions <code>read</code>: <code>GetInfo</code>, <code>WalletBalance</code>, <code>ChannelBalance</code>, <code>LookupInvoice</code> y <code>GetTransactions</code>) y mira el <code>/healthz</code> del API. Su única escritura es el archivo de HALT, en un volumen de control que ln2oc monta de solo lectura. El worker revisa ese archivo entre vueltas: si existe, termina el proceso sin cortar un payout, y el servicio no arranca mientras siga ahí.
         </p>
       </section>
       <section aria-labelledby="h-sm">
