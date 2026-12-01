@@ -46,6 +46,8 @@ Invariantes (ver `app/worker.py`):
 - Nunca se paga sobre cambio sin confirmar: con cualquier tx de la wallet en el mempool no se paga nada (~1 payout por bloque).
 - `LndUnavailable` antes del primer settle → reintento; después → fatal. Excepción: un reembolso primero guarda `FAILED` y después cancela la invoice, así que cualquier falla del cancel → fatal (nadie lo reintentaría).
 - TLS hacia LND siempre verificado (falla cerrado).
+- **Una base, un nodo**: la tabla `instance` ata la base a la red y al identity pubkey de LND con que se creó (`bind_database` en `app/main.py`); otra red u otro nodo → no arranca. Una base con swaps y sin registro tampoco (no se adivina). Es lo que impide que dev corra sobre los datos de prod.
+- **Sin defaults de red ni de nodo**: `BITCOIN_NETWORK`, `LND_*`, `DOMAIN`, `EXTERNAL_URL`, `DATABASE_URL` son obligatorios (`app/config.py`); en el compose también `COMPOSE_PROJECT_NAME`, `LN2OC_DATA`, `DOCKER_LND_GRPC_HOST`, `PUBLIC_API_URL`. El LND del compose usa siempre `./data/lnd` del checkout (sin variable), igual que `scripts/lnd/`.
 - HALT manual (`MANUAL_HALT_FILE`, lo crea el `/halt` del watchdog): el worker lo mira solo entre vueltas (nunca corta un payout) y termina el proceso; mientras exista, el servicio no arranca.
 
 ## Comunidades
@@ -102,7 +104,7 @@ Un proveedor Lightning (exchange como un nodo de Mostro, wallet, sistema de pago
 | `deploy/cloudflared/config.yml` | Ingress del túnel de Cloudflare: LNURL y `/api/` → `ln2oc:8000`, el resto → `web:8080`. Credenciales fuera del repo (`CLOUDFLARED_CREDENTIALS`) |
 | `deploy/lnd/mainnet.conf` | LND de prod: mainnet, neutrino, `fee.url`, `tlsextradomain=lnd`, desbloqueo con `wallet_password`, sin REST ni puertos publicados |
 | `scripts/lnd/` | Wallet de prod: `init-dirs`, `create-wallet`, `recover-wallet` (24 palabras + passphrase), `backup-scb`, `restore-channels`, `lncli`. Nunca pisan una wallet existente |
-| `.env.dev`, `.env.prod` | Muestras de `.env` (regtest/Polar y mainnet). El compose lee `.env` entero (`env_file`); `COMPOSE_PROFILES=lnd` suma el LND |
+| `.env.dev`, `.env.prod` | Muestras de `.env` (regtest/Polar y mainnet). El compose lee `.env` entero (`env_file`); `COMPOSE_PROFILES=lnd` suma el LND. Dev y prod conviven en la misma máquina sin pisarse (`docs/prod.md`, "Dev y prod en la misma máquina") |
 
 ## Correr y testear
 

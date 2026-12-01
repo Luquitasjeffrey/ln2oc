@@ -8,8 +8,8 @@ Todo corre en una sola máquina, con el usuario del operador, en `/home/lucas/ln
 ├── deploy/lnd/mainnet.conf
 ├── scripts/lnd/*.sh
 └── data/
-    ├── lnd/             ← LND_DIR: wallet.db, wallet_password, macaroons, tls, channel.backup
-    └── ln2oc/           ← LN2OC_DATA: ln2oc.db (preimages, raw tx)
+    ├── lnd/             ← siempre ./data/lnd (fijo en el compose y en scripts/lnd/): wallet.db, wallet_password, macaroons, tls, channel.backup
+    └── ln2oc/           ← LN2OC_DATA=./data/ln2oc: ln2oc.db (preimages, raw tx)
 ```
 
 Servicios del compose (`COMPOSE_PROJECT_NAME=ln2oc-prod`, `COMPOSE_PROFILES=lnd`):
@@ -24,6 +24,42 @@ Servicios del compose (`COMPOSE_PROJECT_NAME=ln2oc-prod`, `COMPOSE_PROFILES=lnd`
 | `watchdog` | bot de Telegram (perfil `watchdog`): avisa y ofrece `/halt`, no mueve fondos | ninguno |
 
 Afuera se entra solo por el túnel: `/.well-known/lnurlp/`, `/lnurlp/` y `/api/` → `ln2oc:8000`; el resto → `web:8080`. En los subdominios (`<comunidad>.ln2oc.com`, comunidad por subdominio) solo `/.well-known/lnurlp/` → `ln2oc:8000`; el resto, 404.
+
+## Dev y prod en la misma máquina
+
+Cada instancia es **un checkout con su `.env`**: dev en `~/proj/ln2oc` (`.env.dev`), prod en `~/ln2oc/prod` (`.env.prod`). No comparten nada:
+
+| | dev | prod |
+|---|---|---|
+| `COMPOSE_PROJECT_NAME` (obligatorio) | `ln2oc` | `ln2oc-prod` |
+| Red de Docker | `ln2oc_default` | `ln2oc-prod_default` |
+| LND | Polar, en el host (`host.docker.internal:10001`), regtest | servicio `lnd` (perfil `lnd`), mainnet, gRPC sin publicar: desde dev no se llega |
+| Wallet de LND | la de Polar | `~/ln2oc/prod/data/lnd`, **fijo** en el compose y en `scripts/lnd/` (sin variable) |
+| Base de ln2oc | volumen `ln2oc_ln2oc_data` | `~/ln2oc/prod/data/ln2oc` |
+| Puertos del host | `127.0.0.1:8000` / `8080` | `127.0.0.1:8100` / `8180` |
+| Túnel (`ln2oc.com`) | **no** (`DOMAIN=127.0.0.1:8000`) | sí (perfil `tunnel`) |
+| Bot de Telegram | uno propio de dev (o sin watchdog) | el bot de prod |
+
+Por qué dev no puede tocar la wallet ni la base de prod, en capas:
+
+1. **La wallet**: el LND de prod monta `./data/lnd` del checkout donde se corre el compose, y `scripts/lnd/*.sh` operan sobre ese mismo directorio (si un `.env` trae otro `LND_DIR`, frenan). Desde el checkout de dev no hay forma de apuntarle. El gRPC de prod no se publica: los contenedores de dev no llegan.
+2. **La base**: ln2oc la ata a la red y al nodo LND (identity pubkey) con que se creó (tabla `instance`). Con otra red u otro nodo no arranca: dev (regtest, Polar) nunca corre sobre la base de prod, ni prod sobre una de dev. Además, el lock exclusivo impide dos procesos sobre la misma base.
+3. **Sin defaults**: la red, el host de LND, las rutas de LND, la base, el dominio y el nombre del proyecto son obligatorios en `.env` (`app/config.py`, `${VAR:?}` en el compose). Un `.env` incompleto no arranca, en vez de caer en el nodo de la otra instancia. `init-dirs.sh` se niega a crear un `LN2OC_DATA` fuera del checkout.
+4. **Un bot por instancia**: el mismo token en dos watchdogs da un 409 de Telegram; el watchdog termina con "Another instance is using this bot token".
+
+Lo que sigue dependiendo de vos: no copiar el `.env` de prod en el checkout de dev. Con `COMPOSE_PROJECT_NAME=ln2oc-prod` desde otro directorio, compose recrearía los contenedores de prod montando el `data/` de **ese** checkout (la wallet de prod no se toca, pero prod queda caído).
+
+### Pasar el túnel de dev a prod
+
+```bash
+# en dev (~/proj/ln2oc): sacar "tunnel" de COMPOSE_PROFILES, DOMAIN/EXTERNAL_URL/FRONTEND_URL/PUBLIC_API_URL a 127.0.0.1
+docker compose stop cloudflared && docker compose rm -f cloudflared
+docker compose up -d --build                     # dev queda solo local
+# en prod (~/ln2oc/prod): "tunnel" en COMPOSE_PROFILES
+docker compose up -d cloudflared
+```
+
+Nunca los dos `cloudflared` a la vez (mismas credenciales: Cloudflare reparte el tráfico entre los dos).
 
 ## Túnel de Cloudflare y DNS
 
@@ -64,7 +100,7 @@ ln2oc no arranca mientras no exista el macaroon (la wallet no está creada): fal
 
 ## Watchdog (Telegram)
 
-En `.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `LND_READONLY_MACAROON_PATH` (el `readonly.macaroon` que LND crea junto al `admin.macaroon`, en `data/lnd/data/chain/bitcoin/mainnet/`) y `watchdog` en `COMPOSE_PROFILES`. El watchdog no arranca si el macaroon da algo más que `read`, ni si todavía no existe (wallet sin crear). `TELEGRAM_ALLOWED_USERS=@LucasJeffreyP2P`: el primer mensaje que le mandes al bot ata el username a tu id (`/control/watchdog-users.json`). El HALT vive en el volumen `ln2oc_control` (`LN2OC_CONTROL` para usar un directorio del host, con dueño `APP_UID`).
+En `.env`: `TELEGRAM_BOT_TOKEN` (el bot de **prod**; dev usa otro), `TELEGRAM_ALLOWED_USERS`, `LND_READONLY_MACAROON_PATH` (el `readonly.macaroon` que LND crea junto al `admin.macaroon`, en `data/lnd/data/chain/bitcoin/mainnet/`) y `watchdog` en `COMPOSE_PROFILES`. El watchdog no arranca si el macaroon da algo más que `read`, ni si todavía no existe (wallet sin crear). `TELEGRAM_ALLOWED_USERS=@LucasJeffreyP2P`: el primer mensaje que le mandes al bot ata el username a tu id (`/control/watchdog-users.json`). El HALT vive en el volumen `ln2oc_control` (`LN2OC_CONTROL` para usar un directorio del host, con dueño `APP_UID`).
 
 ```bash
 docker compose up -d --build ln2oc watchdog

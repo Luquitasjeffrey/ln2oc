@@ -1,8 +1,16 @@
 # Configuración en .env (muestras: .env.dev para regtest/Polar, .env.prod para mainnet).
-# COMPOSE_PROJECT_NAME (en .env) separa una instancia de otra en la misma máquina.
+# Una instancia = un checkout + su .env. Dev y prod conviven en la misma máquina sin
+# pisarse (docs/prod.md, "Dev y prod en la misma máquina"):
+#   - COMPOSE_PROJECT_NAME es obligatorio: contenedores, red y volúmenes de cada una aparte.
+#   - Nada que elija red, nodo o datos tiene default: si falta en .env, no arranca.
+#   - El LND del compose (perfil "lnd", solo prod) usa ./data/lnd de ESTE checkout, fijo:
+#     ningún .env puede apuntarlo a la wallet de otra instancia.
+#   - ln2oc ata su base a la red y al nodo LND con que se creó (tabla instance).
 #
 #   dev:   docker compose up -d --build                (LND = Polar, en el host)
 #   prod:  COMPOSE_PROFILES=lnd en .env: suma el servicio "lnd" (neutrino, en el compose)
+
+name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required in .env (ln2oc for dev, ln2oc-prod for prod)}
 
 x-logging: &logging
   driver: json-file
@@ -22,14 +30,15 @@ services:
     restart: unless-stopped
     logging: *logging
     ports:
-      - "${API_PUBLISH:-8000}:8000"
+      # Solo localhost por defecto: afuera se entra por el túnel.
+      - "${API_PUBLISH:-127.0.0.1:8000}:8000"
     # Todos los parámetros del servicio salen de .env; abajo se pisan los que cambian
     # adentro del contenedor (rutas montadas, DB, host de LND).
     env_file:
       - path: .env
         required: false
     environment:
-      - LND_GRPC_HOST=${DOCKER_LND_GRPC_HOST:-host.docker.internal:10001}
+      - LND_GRPC_HOST=${DOCKER_LND_GRPC_HOST:?DOCKER_LND_GRPC_HOST is required (dev host.docker.internal:10001, prod lnd:10009)}
       # Set if the host you connect through is not in LND's cert SANs (e.g. "localhost").
       - LND_TLS_SERVER_NAME=${DOCKER_LND_TLS_SERVER_NAME:-}
       - LND_MACAROON_PATH=/lnd/admin.macaroon
@@ -38,21 +47,21 @@ services:
       # The watchdog's /halt creates this file: the worker stops and the service won't start.
       - MANUAL_HALT_FILE=/control/HALT
     volumes:
-      # Named volume by default; set LN2OC_DATA to a host directory (owned by APP_UID) in prod.
-      - ${LN2OC_DATA:-ln2oc_data}:/data
+      # dev: the named volume "ln2oc_data" (of this project); prod: ./data/ln2oc (owned by APP_UID).
+      - ${LN2OC_DATA:?LN2OC_DATA is required (dev ln2oc_data, prod ./data/ln2oc)}:/data
       # Read-only here: only the watchdog writes in it.
       - ${LN2OC_CONTROL:-ln2oc_control}:/control:ro
       # LND_MACAROON_PATH / LND_TLS_CERT_PATH in .env are HOST paths. If a file does not
       # exist yet (LND without wallet), the container refuses to start instead of docker
       # creating an empty directory in its place inside LND's data dir.
       - type: bind
-        source: ${LND_MACAROON_PATH:-/home/lucas/.polar/networks/3/volumes/lnd/Kross/data/chain/bitcoin/regtest/admin.macaroon}
+        source: ${LND_MACAROON_PATH:?LND_MACAROON_PATH is required}
         target: /lnd/admin.macaroon
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${LND_TLS_CERT_PATH:-/home/lucas/.polar/networks/3/volumes/lnd/Kross/tls.cert}
+        source: ${LND_TLS_CERT_PATH:?LND_TLS_CERT_PATH is required}
         target: /lnd/tls.cert
         read_only: true
         bind:
@@ -65,12 +74,12 @@ services:
     build:
       context: ./web
       args:
-        VITE_API_URL: ${PUBLIC_API_URL:-http://127.0.0.1:8000}
+        VITE_API_URL: ${PUBLIC_API_URL:?PUBLIC_API_URL is required}
         VITE_CONTACT_TELEGRAM: ${CONTACT_TELEGRAM:-LucasJeffreyP2P}
     restart: unless-stopped
     logging: *logging
     ports:
-      - "${WEB_PUBLISH:-8080}:8080"
+      - "${WEB_PUBLISH:-127.0.0.1:8080}:8080"
 
   # LND dedicado al servicio (perfil "lnd": solo en prod). Neutrino, sin blockchain local.
   # gRPC (10009) y P2P (9735) NO se publican en el host: ln2oc llega por la red del compose
@@ -84,9 +93,18 @@ services:
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     command: ["--lnddir=/lnd", "--configfile=/etc/lnd/lnd.conf"]
     volumes:
-      # Host directory owned by APP_UID (scripts/lnd/init-dirs.sh creates it).
-      - ${LND_DIR:-./data/lnd}:/lnd
-      - ${LND_CONF:-./deploy/lnd/mainnet.conf}:/etc/lnd/lnd.conf:ro
+      # ALWAYS ./data/lnd of this checkout (no variable): no .env can point this LND at the
+      # wallet of another instance. scripts/lnd/init-dirs.sh creates it, owned by APP_UID.
+      - ./data/lnd:/lnd
+      # Profile services: compose interpolates them even when their profile is off, so no
+      # ":?" here. Unset, the bind points at a path that does not exist and the container
+      # refuses to start (nothing is created on the host).
+      - type: bind
+        source: ${LND_CONF:-/nonexistent/LND_CONF-is-not-set}
+        target: /etc/lnd/lnd.conf
+        read_only: true
+        bind:
+          create_host_path: false
     # Let LND close the DB cleanly on stop.
     stop_grace_period: 2m
 
@@ -145,22 +163,22 @@ services:
       - WATCHDOG_LND_CHECK_SECONDS=${WATCHDOG_LND_CHECK_SECONDS:-60}
       - WATCHDOG_LOW_BALANCE_SAT=${WATCHDOG_LOW_BALANCE_SAT:-200000}
       # Same LND as ln2oc, but with readonly.macaroon (checked at startup: only "read").
-      - WATCHDOG_LND_GRPC_HOST=${DOCKER_LND_GRPC_HOST:-host.docker.internal:10001}
+      - WATCHDOG_LND_GRPC_HOST=${DOCKER_LND_GRPC_HOST:?DOCKER_LND_GRPC_HOST is required}
       - WATCHDOG_LND_TLS_SERVER_NAME=${DOCKER_LND_TLS_SERVER_NAME:-}
       - WATCHDOG_LND_MACAROON_PATH=/lnd/readonly.macaroon
       - WATCHDOG_LND_TLS_CERT_PATH=/lnd/tls.cert
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     volumes:
-      - ${LN2OC_DATA:-ln2oc_data}:/data:ro
+      - ${LN2OC_DATA:?LN2OC_DATA is required}:/data:ro
       - ${LN2OC_CONTROL:-ln2oc_control}:/control
       - type: bind
-        source: ${LND_READONLY_MACAROON_PATH:-/home/lucas/.polar/networks/3/volumes/lnd/Kross/data/chain/bitcoin/regtest/readonly.macaroon}
+        source: ${LND_READONLY_MACAROON_PATH:-/nonexistent/LND_READONLY_MACAROON_PATH-is-not-set}
         target: /lnd/readonly.macaroon
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${LND_TLS_CERT_PATH:-/home/lucas/.polar/networks/3/volumes/lnd/Kross/tls.cert}
+        source: ${LND_TLS_CERT_PATH:?LND_TLS_CERT_PATH is required}
         target: /lnd/tls.cert
         read_only: true
         bind:

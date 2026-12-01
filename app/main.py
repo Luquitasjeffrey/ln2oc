@@ -10,7 +10,7 @@ from app.db import SessionLocal, init_db, verify_schema
 from app.lnd import lnd_client
 from app.info import router as info_router
 from app.lnurl import router as lnurl_router
-from app.models import Swap, SwapStatus
+from app.models import Instance, Swap, SwapStatus
 from app.worker import swap_worker
 
 logging.basicConfig(
@@ -48,6 +48,32 @@ def startup_checks() -> None:
     if networks != {expected}:
         raise RuntimeError(f"LND is on {networks}, but BITCOIN_NETWORK={settings.BITCOIN_NETWORK}")
     logger.info("LND %s on %s, block %d, synced=%s", info.version, expected[1], info.block_height, info.synced_to_chain)
+    bind_database(settings.BITCOIN_NETWORK.lower(), info.identity_pubkey)
+
+
+def bind_database(network: str, lnd_pubkey: str) -> None:
+    """The database belongs to one network and one LND node, recorded on its first start.
+    Anything else (another network, another node: e.g. dev pointed at prod's data, or prod
+    at a dev node) refuses to start, before the worker touches anything."""
+    if not lnd_pubkey:
+        raise RuntimeError("LND did not report its identity pubkey")
+    with SessionLocal() as db:
+        row = db.get(Instance, 1)
+        if row is None:
+            # Only a brand-new database is bound on its own: one that already has swaps
+            # may belong to another node, and guessing would defeat the point.
+            if db.execute(select(Swap.id).limit(1)).first() is not None:
+                raise RuntimeError("This database has swaps but no instance record (network and LND node): "
+                                   "refusing to guess which node it belongs to. Archive it, or bind it by hand.")
+            db.add(Instance(id=1, bitcoin_network=network, lnd_pubkey=lnd_pubkey))
+            db.commit()
+            logger.warning("New database: bound to %s and LND node %s", network, lnd_pubkey)
+            return
+        if (row.bitcoin_network, row.lnd_pubkey) != (network, lnd_pubkey):
+            raise RuntimeError(
+                f"This database belongs to {row.bitcoin_network} / LND node {row.lnd_pubkey}, but this instance "
+                f"runs {network} / LND node {lnd_pubkey}. Refusing to start: a database must never be used "
+                f"with another node (is this dev pointed at prod's data, or the other way around?)")
 
 
 @asynccontextmanager

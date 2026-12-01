@@ -412,3 +412,11 @@ def test_big_payout_is_split_between_swaps(bot, tg, db):
     assert 1 < len(sent) <= fmt.MAX_MESSAGES
     for m in sent:  # every message is whole HTML: no tag cut in half
         assert len(m["text"]) <= 4096 and m["text"].count("<code>") == m["text"].count("</code>")
+
+
+def test_same_bot_in_two_instances_is_a_clear_error(tg):
+    from ln2oc_watchdog.telegram import TelegramError
+    tg.fail("getUpdates", 409, "Conflict: terminated by other getUpdates request")
+    with pytest.raises(TelegramError, match="Another instance is using this bot token") as e:
+        Telegram(tg.url, TOKEN).get_updates(None, 0)
+    assert not e.value.transient

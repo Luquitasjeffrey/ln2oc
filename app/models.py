@@ -116,3 +116,18 @@ class CommunityWithdrawal(Base):
     community_id = Column(Integer, ForeignKey("communities.id"), nullable=False, index=True)
     amount_sat = Column(BigInteger, nullable=False)
     created_at = Column(DateTime, default=_now, nullable=False)
+
+
+class Instance(Base):
+    """What this database belongs to: the network and the LND node (identity pubkey) it was
+    created with. Written once, on the first start; every later start must match, or the
+    service refuses to run. A database holds preimages and invoices of ONE node: it must
+    never be used with another one (e.g. a dev instance pointed at prod's data). The node
+    key comes from the seed, so a wallet recovered on another machine still matches."""
+    __tablename__ = "instance"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_instance_single_row"),)
+
+    id = Column(Integer, primary_key=True)
+    bitcoin_network = Column(String(16), nullable=False)
+    lnd_pubkey = Column(String(66), nullable=False)
+    created_at = Column(DateTime, default=_now, nullable=False)

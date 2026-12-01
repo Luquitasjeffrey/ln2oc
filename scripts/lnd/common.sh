@@ -18,9 +18,14 @@ env_get() {
 
 [[ -f .env ]] || die "no hay .env en $REPO_DIR (copiá .env.prod o .env.dev)"
 
-NETWORK="$(env_get BITCOIN_NETWORK regtest)"
-LND_DIR="$(env_get LND_DIR ./data/lnd)"
-[[ "$LND_DIR" = /* ]] || LND_DIR="$REPO_DIR/${LND_DIR#./}"
+NETWORK="$(env_get BITCOIN_NETWORK "")"
+[[ -n "$NETWORK" ]] || die "falta BITCOIN_NETWORK en .env"
+# The wallet of this instance is ALWAYS data/lnd of THIS checkout (the compose mounts that
+# same directory, fixed): a script run from another checkout (dev) can never reach it.
+LND_DIR="$REPO_DIR/data/lnd"
+legacy="$(env_get LND_DIR "")"
+[[ -z "$legacy" || "$(realpath -m "$legacy")" == "$LND_DIR" ]] \
+    || die "LND_DIR=$legacy en .env: el LND de esta instancia es siempre $LND_DIR (sacá LND_DIR del .env)"
 WALLET_DB="$LND_DIR/data/chain/bitcoin/$NETWORK/wallet.db"
 PASSWORD_FILE="$LND_DIR/wallet_password"
 

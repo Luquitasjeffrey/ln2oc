@@ -8,16 +8,19 @@ APP_VERSION = "0.3.0"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    # No default for anything that picks a network or a node: an instance whose .env lacks
+    # one of these refuses to start instead of falling back to some other node (e.g. dev's).
+
     # LND
-    LND_GRPC_HOST: str = "127.0.0.1:10001"
+    LND_GRPC_HOST: str
     # Override the TLS server name checked against LND's cert (e.g. when connecting via
     # host.docker.internal, which is not in the cert's SANs). Empty = use the host.
     LND_TLS_SERVER_NAME: str | None = None
-    LND_MACAROON_PATH: str = "/home/lucas/.polar/networks/3/volumes/lnd/Kross/data/chain/bitcoin/regtest/admin.macaroon"
-    LND_TLS_CERT_PATH: str = "/home/lucas/.polar/networks/3/volumes/lnd/Kross/tls.cert"
+    LND_MACAROON_PATH: str
+    LND_TLS_CERT_PATH: str
 
     # Bitcoin & Swaps
-    BITCOIN_NETWORK: str = "regtest"  # mainnet, testnet (testnet3), testnet4, regtest
+    BITCOIN_NETWORK: str  # mainnet, testnet (testnet3), testnet4, regtest
     SWAP_FEE_RATE: float = 0.007     # 0.7% (configurable)
     # Part of SWAP_FEE_RATE owed to the community a swap came through (?community=<name>).
     COMMUNITY_FEE_RATE: float = 0.001  # 0.1%: the operator keeps 0.6%
@@ -56,11 +59,12 @@ class Settings(BaseSettings):
     MAX_PENDING_SWAPS: int = 1000
 
     # LNURL & Server
-    DOMAIN: str = "127.0.0.1:8000"
-    EXTERNAL_URL: str = "http://127.0.0.1:8000"
+    # The public domain of the Lightning Address: requests for any other Host are refused.
+    DOMAIN: str
+    EXTERNAL_URL: str
 
     # Database
-    DATABASE_URL: str = "sqlite:///./ln2oc.db"
+    DATABASE_URL: str
     # Exclusive lock guaranteeing a single swap worker. Defaults to "<sqlite db path>.worker.lock".
     WORKER_LOCK_FILE: str | None = None
 

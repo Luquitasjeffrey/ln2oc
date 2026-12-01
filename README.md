@@ -296,15 +296,15 @@ cp .env.dev .env     # desarrollo: regtest con Polar
 cp .env.prod .env    # producción: mainnet con el LND del compose (ver docs/prod.md)
 ```
 
-Parámetros disponibles en [.env](file:///home/lucas/proj/ln2oc/.env):
+Parámetros disponibles en `.env` (muestras: `.env.dev`, `.env.prod`, `.env.testnet4.example`). Lo que elige red, nodo o dominio **no tiene default**: si falta, el servicio no arranca, en vez de caer en el nodo de otra instancia.
 
 | Variable | Descripción | Valor por defecto |
 | :--- | :--- | :--- |
-| `LND_GRPC_HOST` | Host y puerto gRPC de LND | `127.0.0.1:10001` |
+| `LND_GRPC_HOST` | Host y puerto gRPC de LND | **obligatorio** |
 | `LND_TLS_SERVER_NAME` | Nombre a verificar en el cert TLS de LND si el host usado no está en sus SANs | vacío |
-| `LND_MACAROON_PATH` | Ruta absoluta al archivo `admin.macaroon` | `/ruta/.../admin.macaroon` |
-| `LND_TLS_CERT_PATH` | Ruta absoluta al certificado `tls.cert` | `/ruta/.../tls.cert` |
-| `BITCOIN_NETWORK` | Red Bitcoin objetivo (`regtest`, `testnet` = testnet3, `testnet4`, `mainnet`). Para probar en testnet4 ver [`docs/testnet4.md`](docs/testnet4.md) | `regtest` |
+| `LND_MACAROON_PATH` | Ruta al archivo `admin.macaroon` | **obligatorio** |
+| `LND_TLS_CERT_PATH` | Ruta al certificado `tls.cert` | **obligatorio** |
+| `BITCOIN_NETWORK` | Red Bitcoin objetivo (`regtest`, `testnet` = testnet3, `testnet4`, `mainnet`). Para probar en testnet4 ver [`docs/testnet4.md`](docs/testnet4.md) | **obligatorio** |
 | `SWAP_FEE_RATE` | Tasa de comisión del servicio (spread) | `0.007` (0.7%) |
 | `COMMUNITY_FEE_RATE` | Parte de `SWAP_FEE_RATE` que se le debe a la comunidad del swap (`?community=`); no puede superar `SWAP_FEE_RATE` | `0.001` (0.1%) |
 | `MIN_SWAP_SAT` | Monto mínimo permitido en satoshis | `1000` |
@@ -321,9 +321,9 @@ Parámetros disponibles en [.env](file:///home/lucas/proj/ln2oc/.env):
 | `INVOICE_POLL_INTERVAL_SECONDS` | Cada cuánto se consultan todas las invoices pendientes, de a una (1–600) | `60` |
 | `WORKER_RETRY_INTERVAL_SECONDS` | Reintento mientras hay pagos retenidos o LND no responde | `2` |
 | `MAX_PENDING_SWAPS` | Swaps `PENDING` + `INVOICE_HOLD` máximos (1–1000); por encima se rechazan swaps nuevos. Acota también el tamaño de la tx | `1000` |
-| `DOMAIN` | Dominio público de la Lightning Address (metadata, y `Host` esperado: `DOMAIN` o `<comunidad>.DOMAIN`, otro → 400) | `127.0.0.1:8000` |
-| `EXTERNAL_URL` | URL pública o base del servicio | `http://127.0.0.1:8000` |
-| `DATABASE_URL` | Conexión SQLAlchemy a la base SQLite | `sqlite:///./ln2oc.db` |
+| `DOMAIN` | Dominio público de la Lightning Address (metadata, y `Host` esperado: `DOMAIN` o `<comunidad>.DOMAIN`, otro → 400) | **obligatorio** |
+| `EXTERNAL_URL` | URL pública o base del servicio | **obligatorio** |
+| `DATABASE_URL` | Conexión SQLAlchemy a la base SQLite (en Docker la pisa el compose: `/data/ln2oc.db`) | **obligatorio** |
 | `FRONTEND_URL` | Sitio web (lo sirve otro servidor); `GET /` redirige acá. Sin valor, `/` da 404 | — |
 | `GIT_COMMIT` | Commit que informa `/api/info` (se pasa en el build de Docker); sin valor usa `git rev-parse HEAD` | — |
 | `LOG_LEVEL` | Nivel de logs (`INFO`, `DEBUG`, `WARNING`) | `INFO` |
@@ -355,13 +355,14 @@ El servidor quedará escuchando en `http://localhost:8000`. Al iniciar:
 - Toma el lock de proceso único.
 - Crea las tablas y verifica que el schema coincida con los modelos (no hay migraciones: con una DB vieja se niega a arrancar).
 - Se niega a arrancar si hay swaps en `MANUAL_REVIEW` o si LND está en otra red que `BITCOIN_NETWORK`.
+- Ata la base a la red y al nodo LND (identity pubkey) con que se creó (tabla `instance`): con otra red u otro nodo se niega a arrancar. Así una instancia nunca usa los datos de otra (p. ej. dev apuntado a la base de prod). Una base con swaps y sin ese registro tampoco arranca: no se adivina de qué nodo es.
 - Inicia el worker en un único hilo dedicado: retoma cualquier swap en curso desde su estado guardado y hace el primer barrido de invoices pendientes.
 
 ---
 
 ## 🐳 Opción 2: Correr con Docker Compose
 
-Docker Compose genera los stubs gRPC en el build, monta la base SQLite en un volumen nombrado (`ln2oc_data`) y las credenciales de LND en modo sólo lectura (`ro`). El contenedor corre como usuario no-root con uid `APP_UID` (por defecto `1000`), que debe poder leer el macaroon. Por defecto se conecta a `host.docker.internal:10001` (`DOCKER_LND_GRPC_HOST`). Todos los parámetros salen de `.env` (`env_file`); `LND_MACAROON_PATH` y `LND_TLS_CERT_PATH` son rutas del host que se montan en el contenedor, y si no existen el contenedor no arranca.
+Docker Compose genera los stubs gRPC en el build, monta la base SQLite (`LN2OC_DATA`: en dev el volumen `ln2oc_data` del proyecto, en prod `./data/ln2oc`) y las credenciales de LND en modo sólo lectura (`ro`). El contenedor corre como usuario no-root con uid `APP_UID` (por defecto `1000`), que debe poder leer el macaroon. `COMPOSE_PROJECT_NAME`, `LN2OC_DATA`, `DOCKER_LND_GRPC_HOST` (dev `host.docker.internal:10001`, prod `lnd:10009`), las rutas de LND y `PUBLIC_API_URL` son obligatorias: sin ellas `docker compose` ni arranca. Dev y prod conviven en la misma máquina: ver [`docs/prod.md`](docs/prod.md#dev-y-prod-en-la-misma-máquina). Todos los parámetros salen de `.env` (`env_file`); `LND_MACAROON_PATH` y `LND_TLS_CERT_PATH` son rutas del host que se montan en el contenedor, y si no existen el contenedor no arranca.
 
 En producción, `COMPOSE_PROFILES=lnd` suma el servicio `lnd` (LND v0.20 en neutrino, sin puertos publicados) y los scripts de `scripts/lnd/` crean, recuperan y respaldan la wallet: ver [`docs/prod.md`](docs/prod.md).
 

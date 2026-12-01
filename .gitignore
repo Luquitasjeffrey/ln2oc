@@ -15,3 +15,6 @@ app/lnrpc/
 
 # Instance data (prod: LND wallet, macaroons, SQLite). Never commit.
 data/
+
+# Backups locales de .env (tienen secretos). Never commit.
+.env.bak*

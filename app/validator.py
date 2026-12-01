@@ -90,7 +90,7 @@ def _b58decode(v: str) -> Optional[bytes]:
     except Exception:
         return None
 
-def address_to_script(address: str, network: str = "regtest") -> Optional[bytes]:
+def address_to_script(address: str, network: str) -> Optional[bytes]:
     """
     Decodes a Bitcoin address for the given network (mainnet, testnet, testnet4, regtest) and
     returns its scriptPubKey, or None if the address is invalid for that network.
@@ -150,7 +150,7 @@ def address_to_script(address: str, network: str = "regtest") -> Optional[bytes]
     return None
 
 
-def validate_bitcoin_address(address: str, network: str = "regtest") -> bool:
+def validate_bitcoin_address(address: str, network: str) -> bool:
     """Addresses accepted for a NEW swap: only bech32 SegWit v0 (bc1q...) and bech32m
     Taproot (bc1p...). The address is the name of a Lightning Address, which may only be
     lowercase (LUD-16): bech32 is case-insensitive, base58 is not, and a wallet that

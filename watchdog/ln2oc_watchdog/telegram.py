@@ -34,6 +34,9 @@ class Telegram:
             except Exception:
                 err = {}
             retry_after = (err.get("parameters") or {}).get("retry_after")
+            if e.code == 409:  # another getUpdates (or a webhook) on the same bot
+                raise TelegramError(f"{method}: HTTP 409: {err.get('description')}. Another instance is using this "
+                                    f"bot token: dev and prod each need their own bot (TELEGRAM_BOT_TOKEN)") from None
             raise TelegramError(f"{method}: HTTP {e.code}: {err.get('description')}",
                                 transient=e.code == 429 or e.code >= 500,
                                 retry_after=retry_after if type(retry_after) is int else None) from None

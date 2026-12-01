@@ -13,6 +13,8 @@ echo "LND:   $LND_DIR"
 data="$(env_get LN2OC_DATA "")"
 if [[ "$data" == /* || "$data" == ./* ]]; then
     [[ "$data" = /* ]] || data="$REPO_DIR/${data#./}"
+    data="$(realpath -m "$data")"
+    [[ "$data" == "$REPO_DIR"/* ]] || die "LN2OC_DATA=$data está fuera de este checkout ($REPO_DIR): los datos de una instancia van adentro de su checkout"
     mkdir -p "$data"
     chmod 700 "$data"
     echo "ln2oc: $data"

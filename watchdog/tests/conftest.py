@@ -6,8 +6,17 @@ import threading
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import os
+
 import pytest
 from sqlalchemy import create_engine
+
+# app.models loads ln2oc's settings, which have no default for anything that picks a
+# network or a node. These tests only use the models: point at nothing real.
+for _k, _v in {"BITCOIN_NETWORK": "regtest", "LND_GRPC_HOST": "unused:0", "LND_MACAROON_PATH": "/nonexistent",
+               "LND_TLS_CERT_PATH": "/nonexistent", "DOMAIN": "example.invalid",
+               "EXTERNAL_URL": "https://example.invalid", "DATABASE_URL": "sqlite://"}.items():
+    os.environ.setdefault(_k, _v)
 
 from app.db import Base
 import app.models  # noqa: F401
