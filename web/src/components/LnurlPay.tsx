@@ -22,7 +22,7 @@ async function getJson(url: string): Promise<Record<string, unknown>> {
  * invoice. The address was already validated; the service validates everything again.
  * Before showing the invoice, its network and amount are checked against what was asked:
  * any mismatch is an error, never an invoice on screen. */
-export function LnurlPay({ addr }: { addr: string }) {
+export function LnurlPay({ addr, community }: { addr: string; community?: string }) {
   const { info } = useInstanceInfo();
   const [amount, setAmount] = useState("");
   const [st, setSt] = useState<State>({ s: "idle" });
@@ -33,7 +33,8 @@ export function LnurlPay({ addr }: { addr: string }) {
   async function request() {
     setSt({ s: "loading" });
     try {
-      const meta = await getJson(`${API_URL}/.well-known/lnurlp/${addr}`);
+      // A community goes as ?community= on the main domain: same as its subdomain for the service.
+      const meta = await getJson(`${API_URL}/.well-known/lnurlp/${addr}${community ? `?community=${community}` : ""}`);
       if (meta.tag !== "payRequest" || typeof meta.callback !== "string") throw new Error("Respuesta LNURL inesperada");
       // Only the callback's path and query are used, against the same API this metadata came
       // from (its host is the service's public BASE_URL, which may differ from API_URL in dev).
@@ -41,6 +42,8 @@ export function LnurlPay({ addr }: { addr: string }) {
       const given = new URL(meta.callback);
       if (given.pathname !== "/lnurlp/cb") throw new Error("Callback LNURL inesperado: no se sigue");
       if (given.searchParams.get("btc_address") !== addr) throw new Error("El callback no es para tu dirección");
+      if ((given.searchParams.get("community") ?? undefined) !== community)
+        throw new Error("El callback no es para tu comunidad");
       const cb = new URL(`${API_URL}/lnurlp/cb${given.search}`, window.location.origin);
       const msat = sat * 1000;
       if (msat < Number(meta.minSendable) || msat > Number(meta.maxSendable)) throw new Error("Monto fuera de rango");

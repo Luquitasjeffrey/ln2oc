@@ -76,7 +76,7 @@ export default function Comunidades() {
               Si el handle no existe o está mal escrito, la respuesta es un error 400: te enterás enseguida en vez de perder tu parte sin saberlo.
             </p>
             <p>
-              <b>Sin tocar código</b>: el handle también va como subdominio de la Lightning Address, <code>bc1q…@mi-comunidad.{info.domain}</code>. Anda con cualquier wallet, sin integración. El contra: depende de que tu usuario la escriba así, y tu comunidad queda a la vista en la dirección.
+              <b>Sin tocar código</b>: el handle también va como subdominio de la Lightning Address, <code>bc1q…@mi-comunidad.{info.domain}</code>. Anda con cualquier wallet, sin integración. El contra: depende de que tu usuario la escriba así, y tu comunidad queda a la vista en la dirección. Para que no se equivoque, pasale el link <code>{`https://${info.domain}/?community=mi-comunidad`}</code>: el armador de la home le deja la dirección lista, con tu comunidad ya verificada.
             </p>
           </li>
           <li>

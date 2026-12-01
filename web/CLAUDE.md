@@ -26,6 +26,7 @@ docker compose up -d --build web                    # PUBLIC_API_URL fija la URL
 | `src/lib/bolt11.ts` | Lee red y monto de una invoice: `LnurlPay` no muestra una invoice que no coincida con lo pedido |
 | `src/lib/info.ts` | `useInstanceInfo()`: lee `GET /api/info` (una vez, memoizado). Si falla, usa `DEFAULT_INFO` y el footer dice "sin conexión" |
 | `src/lib/address.ts` | Validador de direcciones según la red (espejo liviano de `app/validator.py`; el backend vuelve a validar) |
+| `src/lib/community.ts` | Comunidad opcional del armador (`<dirección>@<comunidad>.<dominio>`): mismo formato que `app/community.py` (etiqueta DNS) y verificación contra la API con `?community=` en el well-known. `/?community=<nombre>` la precarga |
 | `src/lib/fees.ts` | Mismo cálculo de payout que `app/fees.py` (enteros, basis points). Mantenerlos iguales |
 | `src/components/` | `Layout` (`SiteLayout`/`DocsLayout`, header "¿Quién sos?", footer con versión/commit, banners de halt y de red de prueba), `AddressMaker` (con `withPay`), `LnurlPay`, `Qr`, `FlowPlayer`, `Sequence`, `SwapLedger` |
 
@@ -36,5 +37,5 @@ docker compose up -d --build web                    # PUBLIC_API_URL fija la URL
 - El nav tiene links a GitHub y al Telegram de contacto (`VITE_CONTACT_TELEGRAM`, compose `CONTACT_TELEGRAM`; por defecto `LucasJeffreyP2P`, el del usuario). Cada operador pone el suyo.
 - Versiones de dependencias fijadas exactas en `package.json`. Cada dependencia nueva es superficie de ataque en una página que muestra invoices: la única de runtime además de React es `qrcode-generator`.
 - Nada de terceros en runtime: sin Google Fonts ni CDNs (fuentes del sistema). La CSP del build (`vite.config.ts`) solo deja conectar al propio sitio y a `VITE_API_URL`.
-- `LnurlPay`: el callback LNURL se usa solo por su ruta (`/lnurlp/cb`) contra `VITE_API_URL`, tiene que ser para la misma dirección, y la invoice tiene que ser de la red de la instancia y por el monto pedido. Si algo no coincide, error y nada en pantalla.
+- `LnurlPay`: el callback LNURL se usa solo por su ruta (`/lnurlp/cb`) contra `VITE_API_URL`, tiene que ser para la misma dirección (y la misma comunidad, si hay), y la invoice tiene que ser de la red de la instancia y por el monto pedido. Si algo no coincide, error y nada en pantalla.
 - Tema oscuro único (tokens en `styles/base.css`). Colores con significado: `--ln` Lightning, `--btc` on-chain, `--comm` comunidades.

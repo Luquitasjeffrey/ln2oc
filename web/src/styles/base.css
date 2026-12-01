@@ -225,7 +225,14 @@ pre .c { color: var(--dim); }
 .maker-status { margin: 0; font-size: var(--step--1); color: var(--muted); }
 .maker[data-state="ok"] .maker-status { color: var(--ok); }
 .maker[data-state="error"] .maker-status { color: var(--bad); }
-.maker[data-state="error"] input { border-color: var(--bad); }
+.maker[data-state="error"] > input { border-color: var(--bad); }
+.addr-out .comm { color: var(--comm); }
+.maker-comm { display: grid; gap: 0.55rem; }
+.maker-comm summary { cursor: pointer; font-size: var(--step--1); color: var(--comm); width: fit-content; }
+.maker-comm[open] summary { margin-bottom: 0.1rem; }
+.maker .maker-comm input:focus { border-color: var(--comm); }
+.maker-comm-status { margin: 0; font-size: var(--step--1); color: var(--comm); }
+.maker-comm-status.is-bad { color: var(--bad); }
 
 /* the optional "pay from here" (LNURL from the browser) */
 .pay { border-top: 1px dashed var(--line-2); padding-top: 0.9rem; margin-top: 0.2rem; display: grid; gap: 0.55rem; }
