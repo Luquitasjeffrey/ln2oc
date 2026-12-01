@@ -16,7 +16,7 @@ Servicios del compose (`COMPOSE_PROJECT_NAME=ln2oc-prod`, `COMPOSE_PROFILES=lnd`
 
 | Servicio | Qué es | Puertos en el host |
 |---|---|---|
-| `lnd` | LND v0.20.0-beta, mainnet, **neutrino** (sin blockchain local), uid 1000 | ninguno (gRPC y P2P solo en la red del compose) |
+| `lnd` | LND v0.20.8-beta, mainnet, **neutrino** (sin blockchain local), uid 1000 | ninguno (gRPC y P2P solo en la red del compose) |
 | `ln2oc` | API + worker; llega a LND por `lnd:10009` | `127.0.0.1:8100` |
 | `web` | sitio estático (nginx) | `127.0.0.1:8180` |
 
@@ -93,7 +93,7 @@ Recién con LND sincronizado, fondos on-chain y un canal con liquidez entrante:
 
 ```bash
 GIT_COMMIT=$(git rev-parse --short HEAD) docker compose up -d --build ln2oc web
-docker compose logs -f ln2oc       # tiene que decir "LND v0.20.0-beta ... on mainnet"
+docker compose logs -f ln2oc       # tiene que decir "LND 0.20.8-beta ... on mainnet"
 ```
 
 ln2oc no arranca mientras no exista el macaroon (la wallet no está creada): falla a propósito, no se crea nada en su lugar.

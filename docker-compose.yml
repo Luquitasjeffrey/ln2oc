@@ -85,7 +85,7 @@ services:
   # gRPC (10009) y P2P (9735) NO se publican en el host: ln2oc llega por la red del compose
   # (lnd:10009) y lncli se usa adentro del contenedor (scripts/lnd/lncli.sh).
   lnd:
-    image: lightninglabs/lnd:v0.20.0-beta
+    image: lightninglabs/lnd:v0.20.8-beta
     profiles: ["lnd"]
     restart: unless-stopped
     logging: *logging
