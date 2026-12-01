@@ -241,7 +241,7 @@ export default function Operador() {
         <p>
           El community leader te contacta, y vos lo registrás y le das su <b>handle</b>: el nombre de la comunidad, por ejemplo <code>mi-comunidad</code>. Su servicio lo agrega a cada pedido LNURL (<code>?community=mi-comunidad</code>), o sus usuarios lo usan como subdominio (<code>{"bc1q…@mi-comunidad.<tu dominio>"}</code>; necesita el DNS comodín y la regla del túnel). Cada swap guarda <code>operator_fee_sat</code> y <code>community_fee_sat</code>, y lo adeudado es la suma de los swaps <code>SUCCESS</code> de esa comunidad menos lo que ya le pagaste.
         </p>
-        <pre><span className="c">{"# alta: pide el handle (etiqueta DNS: a-z, 0-9, '-' no en las puntas) y un contacto en texto libre"}</span>{"\nscripts/register_community.sh\n"}<span className="c">{"# cuánto le debés; si pagás ahora, registra el pago"}</span>{"\nscripts/withdraw_community_earnings.sh"}</pre>
+        <pre><span className="c">{"# alta: pide el handle (etiqueta DNS: a-z, 0-9, '-' no en las puntas), un contacto y, opcional, el Telegram del admin"}</span>{"\nscripts/register_community.sh\n"}<span className="c">{"# cuánto le debés; si pagás ahora, registra el pago"}</span>{"\nscripts/withdraw_community_earnings.sh\n"}<span className="c">{"# cambia o borra el usuario de Telegram del admin (avisos del watchdog)"}</span>{"\nscripts/set_community_telegram.sh"}</pre>
         <p>
           Los dos scripts son interactivos y corren dentro del contenedor. <b>El pago es manual</b>: el script registra el monto que te mostró y vos le pedís al community leader una invoice o una Lightning Address para liquidarlo. El contacto queda solo en tu base: no sale por la API.
         </p>

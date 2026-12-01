@@ -3,7 +3,7 @@
 Bot de Telegram que **mira** una instancia de ln2oc y le avisa al operador. **No mueve fondos, ni puede**:
 
 - A LND entra **solo con `readonly.macaroon`**, y lo verifica al arrancar: decodifica el macaroon (formato binario v2 y el identifier de LND) y **no arranca** si alguna permission no es `read`, o si no lo entiende del todo (`ln2oc_watchdog/macaroon.py`). Con el `admin.macaroon` se niega. Aunque el código tuviera un bug, LND rechazaría cualquier escritura. Usa solo `GetInfo`, `WalletBalance`, `ChannelBalance`, `LookupInvoice` y `GetTransactions` (la minería real de un payout), con TLS verificado (falla cerrado).
-- Ve la SQLite de ln2oc **de solo lectura** (volumen montado `:ro` y `mode=ro`). No lee la preimage, la raw tx, la invoice ni el `contact` de las comunidades: esas columnas ni se seleccionan.
+- Ve la SQLite de ln2oc **de solo lectura** (volumen montado `:ro` y `mode=ro`). No lee la preimage, la raw tx ni el `contact` de las comunidades: esas columnas ni se seleccionan.
 - Lo único que escribe es el archivo de **HALT** (`/control/HALT`) en un volumen aparte, que ln2oc monta de solo lectura.
 - No resuelve nada: informa y ofrece el botón rojo. Lo demás es manual.
 
@@ -43,6 +43,29 @@ Marca con ⚠️ si los montos no cierran (`monto ≠ gross + comisiones`, `payo
 
 Solo responde a chats **privados** de los usuarios permitidos; el resto se ignora (y se loguea el id, útil para saber el tuyo).
 
+## Admins de comunidad
+
+Además de los operadores, el bot atiende a los **admins de comunidad**: el `telegram_username` que el operador carga en la comunidad (`scripts/register_community.sh` al darla de alta, `scripts/set_community_telegram.sh` para cambiarlo o borrarlo). Es intencionalmente chico:
+
+| Comando | Qué hace |
+|---|---|
+| `/subscribe` | si tu `@username` es el admin de una o más comunidades, quedás suscripto a sus avisos |
+| `/unsubscribe` | dejás de recibirlos |
+
+Cualquier otro texto le devuelve al admin esa ayuda; los comandos de operador (`/status`, `/swaps`, `/halt`…) y los botones **no existen** para él. A quien no es operador ni admin: "No estás autorizado para realizar esta operación."
+
+El único aviso, uno por comunidad y por vuelta, cuando swaps de esa comunidad pasan a `SUCCESS`:
+
+> ✅ Se completó un swap exitoso en tu comunidad `mostro`: ganaste **100 sats**. Tu saldo a favor ahora es de **2.000 sats**.
+> Para cobrarlo, contactate con @<CONTACT_TELEGRAM>.
+
+Nada más: ni id, ni monto, ni dirección, ni txid, ni hora. El saldo es el mismo que `/communities` (ganado en `SUCCESS` − pagado).
+
+- Las suscripciones (`{comunidad: username, chat_id}`) quedan en `WATCHDOG_COMMUNITY_SUBS_FILE` (`/control/watchdog-communities.json`). Antes de cada aviso se compara con el `telegram_username` de la DB: si el operador lo cambió o lo borró, la suscripción se da de baja.
+- Cada alta y baja se les avisa a los operadores (🔔 / 🔕); `/communities` muestra el admin de cada comunidad.
+- **Un admin (o cualquiera que no sea operador) no puede tirar el watchdog**: si Telegram rechaza un mensaje para él (p. ej. bloqueó el bot), se descarta, se lo da de baja y se avisa a los operadores. Para los operadores sigue siendo fatal.
+- Si un operador es también admin de una comunidad, es operador: ve todo y no necesita suscribirse.
+
 ## Cómo frena `/halt`
 
 1. El botón crea `/control/HALT` (con quién y cuándo).
@@ -71,6 +94,7 @@ En `.env` (el compose le pasa al contenedor **solo** estas variables, no el `.en
 | `WATCHDOG_HELD_ALERT_MINUTES` | 30 (1–1440): hasta 30 min retenido es esperable si los bloques salen lentos |
 | `WATCHDOG_LOW_BALANCE_SAT` | 200.000; 0 = sin aviso |
 | `WATCHDOG_LND_CHECK_SECONDS` | 60 (10–3600) |
+| `CONTACT_TELEGRAM` | tu usuario de Telegram (sin `@`; el mismo del sitio): a quién le escribe un admin de comunidad para cobrar. Obligatorio |
 | `COMPOSE_PROFILES` | sumar `watchdog` |
 
 Telegram no deja que un bot le escriba primero, ni a un `@username`: necesita el id numérico, y lo conoce recién cuando le escribís.
@@ -106,5 +130,6 @@ cd watchdog && ../.venv/bin/python -m pytest tests -q -p no:cacheprovider
 | `ln2oc_watchdog/lnd.py` | cliente gRPC de solo lectura (`GetInfo`, `WalletBalance`, `ChannelBalance`, `LookupInvoice`, `GetTransactions`) |
 | `ln2oc_watchdog/macaroon.py` | parser estricto del macaroon: solo permissions `read` |
 | `gen_protos.sh` | stubs de `lightning.proto` en `ln2oc_watchdog/lnrpc/` (no versionado) |
+| `ln2oc_watchdog/subscriptions.py` | admins de comunidad suscriptos (`/subscribe`, `/unsubscribe`) |
 | `ln2oc_watchdog/telegram.py` | cliente mínimo de la Bot API (`urllib`) |
 | `ln2oc_watchdog/format.py` | textos |

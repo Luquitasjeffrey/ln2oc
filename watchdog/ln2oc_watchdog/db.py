@@ -3,6 +3,7 @@
 Opened with mode=ro (and the volume is mounted :ro): the watchdog cannot write a byte.
 It never reads the preimage (the secret that settles a hold invoice), the raw tx, nor
 the communities' private contact (the bolt11 is read: it is what the payer saw): those columns are not even selected.
+communities.telegram_username is read: it says who may /subscribe to a community's notices.
 Every query is a short autocommit read, so ln2oc's writer is never blocked for long."""
 import sqlite3
 
@@ -14,7 +15,7 @@ _SWAP_COLS = ("id", "payment_hash", "btc_address", "amount_sat", "gross_sat", "p
               "error", "created_at", "updated_at", "invoice")
 _REQUIRED = {
     "swaps": _SWAP_COLS,
-    "communities": ("id", "name", "created_at"),
+    "communities": ("id", "name", "telegram_username", "created_at"),
     "community_withdrawals": ("id", "community_id", "amount_sat", "created_at"),
 }
 _SELECT_SWAP = ("SELECT " + ", ".join(f"s.{c}" for c in _SWAP_COLS) + ", c.name AS community "
@@ -94,10 +95,28 @@ class ReadOnlyDB:
     def communities(self) -> list[dict]:
         """Same derivation as app.community.owed_sat: earned on SUCCESS swaps minus withdrawals."""
         return self._all(
-            "SELECT c.id, c.name, c.created_at, "
+            "SELECT c.id, c.name, c.telegram_username, c.created_at, "
             "  (SELECT COUNT(*) FROM swaps s WHERE s.community_id = c.id AND s.status = 'SUCCESS') AS swaps, "
             "  (SELECT COALESCE(SUM(s.community_fee_sat), 0) FROM swaps s "
             "     WHERE s.community_id = c.id AND s.status = 'SUCCESS') AS earned_sat, "
             "  (SELECT COALESCE(SUM(w.amount_sat), 0) FROM community_withdrawals w "
             "     WHERE w.community_id = c.id) AS paid_sat "
             "FROM communities c ORDER BY c.name")
+
+    # ---------------------------------------------------------------- community admins
+
+    def communities_of_admin(self, telegram_username: str) -> list[dict]:
+        """The communities whose admin is this (lowercase) Telegram username."""
+        return self._all("SELECT id, name FROM communities WHERE telegram_username = ? ORDER BY name",
+                         (telegram_username,))
+
+    def community_balance(self, community_id: int) -> dict | None:
+        """Name, admin and what is owed (same derivation as app.community.owed_sat)."""
+        rows = self._all(
+            "SELECT c.name, c.telegram_username, "
+            "  (SELECT COALESCE(SUM(s.community_fee_sat), 0) FROM swaps s "
+            "     WHERE s.community_id = c.id AND s.status = 'SUCCESS') "
+            "  - (SELECT COALESCE(SUM(w.amount_sat), 0) FROM community_withdrawals w "
+            "     WHERE w.community_id = c.id) AS owed_sat "
+            "FROM communities c WHERE c.id = ?", (community_id,))
+        return rows[0] if rows else None

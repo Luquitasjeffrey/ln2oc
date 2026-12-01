@@ -28,6 +28,12 @@ RESERVED_NAMES = frozenset({
 })
 
 
+# Telegram usernames: 5-32 of letters, digits and '_', case-insensitive. Stored lowercase,
+# without "@" (the database enforces it too: models.Community).
+TELEGRAM_RULE = "5-32 characters: a-z, 0-9 and '_' (with or without '@')"
+_TELEGRAM_RE = re.compile(r"[a-z0-9_]{5,32}")
+
+
 class CommunityError(Exception):
     pass
 
@@ -36,13 +42,23 @@ def valid_name(name: str) -> bool:
     return _NAME_RE.fullmatch(name) is not None
 
 
+def normalize_telegram_username(raw: str | None) -> str | None:
+    """'@Fulano' -> 'fulano'; empty -> None (no admin to notify)."""
+    raw = (raw or "").strip().removeprefix("@").lower()
+    if not raw:
+        return None
+    if _TELEGRAM_RE.fullmatch(raw) is None:
+        raise CommunityError(f"invalid Telegram username {raw!r} ({TELEGRAM_RULE})")
+    return raw
+
+
 def get_by_name(db: Session, name: str) -> Community | None:
     if not valid_name(name):
         return None
     return db.execute(select(Community).where(Community.name == name)).scalar_one_or_none()
 
 
-def register(db: Session, name: str, contact: str) -> Community:
+def register(db: Session, name: str, contact: str, telegram_username: str | None = None) -> Community:
     if not valid_name(name):
         raise CommunityError(f"invalid name {name!r} ({NAME_RULE})")
     if name in RESERVED_NAMES:
@@ -52,8 +68,21 @@ def register(db: Session, name: str, contact: str) -> Community:
         raise CommunityError("contact is required")
     if get_by_name(db, name) is not None:
         raise CommunityError(f"community {name!r} already exists")
-    community = Community(name=name, contact=contact)
+    community = Community(name=name, contact=contact,
+                          telegram_username=normalize_telegram_username(telegram_username))
     db.add(community)
+    db.commit()
+    db.refresh(community)
+    return community
+
+
+def set_telegram_username(db: Session, name: str, telegram_username: str | None) -> Community:
+    """Changes (or with None/empty, removes) the admin's Telegram username. The watchdog
+    drops a subscription whose username no longer matches."""
+    community = get_by_name(db, name)
+    if community is None:
+        raise CommunityError(f"community {name!r} does not exist")
+    community.telegram_username = normalize_telegram_username(telegram_username)
     db.commit()
     db.refresh(community)
     return community

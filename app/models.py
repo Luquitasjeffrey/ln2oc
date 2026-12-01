@@ -90,11 +90,21 @@ class Community(Base):
         " AND name NOT GLOB '*[^a-z0-9-]*'"
         " AND name NOT GLOB '-*' AND name NOT GLOB '*-'"
         " AND substr(name, 3, 2) <> '--'",
-        name="ck_communities_name_dns_label"),)
+        name="ck_communities_name_dns_label"),
+        # Telegram username of the community's admin (app.community.TELEGRAM_RE), lowercase
+        # and without "@": the watchdog lets it /subscribe to its community's notices.
+        CheckConstraint(
+            "telegram_username IS NULL OR (length(telegram_username) BETWEEN 5 AND 32"
+            " AND telegram_username NOT GLOB '*[^a-z0-9_]*')",
+            name="ck_communities_telegram_username"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(32), unique=True, nullable=False)  # public slug: ?community=<name>
     contact = Column(Text, nullable=False)  # free text for the operator to arrange payments. Private.
+    # Admin's Telegram username (lowercase, no "@"): only the watchdog reads it, to send the
+    # admin its community's earnings. Never in the API nor in ln2oc's logs.
+    telegram_username = Column(String(32), nullable=True)
     created_at = Column(DateTime, default=_now, nullable=False)
 
 

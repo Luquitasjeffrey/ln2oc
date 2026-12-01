@@ -76,6 +76,8 @@ Cómo crear tu comunidad:
    **Sin tocar código**: también vale el handle como subdominio de la Lightning Address, `bc1q…@mi-comunidad.ln2oc.com`. Anda con cualquier wallet; el contra es que depende de que tu usuario la escriba así.
 4. **Cobrá lo acumulado**: el operador te liquida a mano lo adeudado de tus swaps exitosos; le pasás una invoice o una Lightning Address.
 
+   **Avisos por Telegram (opcional)**: si le das al operador tu usuario de Telegram, mandale `/subscribe` a su bot y te avisa cada vez que se completa un swap de tu comunidad, con lo que ganaste y tu saldo a favor.
+
 Para tus usuarios no cambia nada: usan la misma `bc1q…@ln2oc.com`, pagan lo mismo y reciben lo mismo. Una wallet común que no manda el parámetro sigue funcionando igual. En qué confiás: en el operador, para la cuenta y el pago (es una deuda de palabra, no un pago automático).
 
 El modelo de comunidades está inspirado en [lnp2pBot](https://github.com/lnp2pBot/bot), de [@grunch](https://github.com/grunch).
@@ -138,7 +140,10 @@ Cada swap guarda `community_id`, `operator_fee_sat` y `community_fee_sat`. Lo qu
 ```bash
 scripts/register_community.sh            # pide name (etiqueta DNS: a-z, 0-9, '-' no en las puntas) y contact
 scripts/withdraw_community_earnings.sh   # muestra lo adeudado; si pagás ahora, lo registra
+scripts/set_community_telegram.sh        # cambia o borra el admin de Telegram de una comunidad
 ```
+
+Si la comunidad tiene `telegram_username` (opcional, en el alta), su admin puede mandarle `/subscribe` al bot del watchdog y recibe un aviso cada vez que se completa un swap de su comunidad: lo ganado, su saldo a favor y a quién escribirle para cobrar (`CONTACT_TELEGRAM`). Nada más: no ve swaps ni puede usar ningún comando de operador. Ver `watchdog/README.md`.
 
 Después del retiro, le pedís al admin de la comunidad una invoice o una Lightning Address y le pagás a mano.
 

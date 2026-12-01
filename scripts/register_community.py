@@ -2,7 +2,7 @@
 scripts/register_community.sh (wrapper around `docker compose exec`)."""
 import sys
 
-from app.community import NAME_RULE, CommunityError, register
+from app.community import NAME_RULE, TELEGRAM_RULE, CommunityError, register
 from app.config import settings
 from app.db import SessionLocal, verify_schema
 
@@ -12,13 +12,14 @@ def main() -> int:
     print("Alta de comunidad")
     name = input(f"name (va en ?community=<name> y como subdominio; {NAME_RULE}): ").strip()
     contact = input("contact (texto libre: Telegram, mail, teléfono...): ").strip()
-    print(f"\n  name:    {name}\n  contact: {contact}\n")
+    telegram = input(f"telegram_username del admin, para avisos del watchdog (opcional; {TELEGRAM_RULE}): ").strip()
+    print(f"\n  name:     {name}\n  contact:  {contact}\n  telegram: {telegram or '(ninguno)'}\n")
     if input("¿Crear la comunidad? [s/N]: ").strip().lower() != "s":
         print("Cancelado, no se creó nada.")
         return 1
     with SessionLocal() as db:
         try:
-            community = register(db, name, contact)
+            community = register(db, name, contact, telegram)
         except CommunityError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1

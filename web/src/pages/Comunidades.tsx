@@ -84,6 +84,9 @@ export default function Comunidades() {
             <p>
               El operador lleva la cuenta de cada swap de tu comunidad y te liquida lo adeudado a mano. Le pasás una invoice o una Lightning Address y te paga por Lightning.
             </p>
+            <p>
+              <b>Avisos por Telegram, opcional</b>: si le das al operador tu usuario de Telegram, mandale <code>/subscribe</code> a su bot. Cada vez que se completa un swap de tu comunidad te avisa cuánto ganaste y tu saldo a favor. Nada más: no ves los swaps de nadie. <code>/unsubscribe</code> para dejar de recibirlos.
+            </p>
           </li>
         </ol>
       </section>

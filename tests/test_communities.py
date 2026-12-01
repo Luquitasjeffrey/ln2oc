@@ -7,7 +7,7 @@ import os
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.community import CommunityError, owed_sat, record_withdrawal, register
+from app.community import CommunityError, owed_sat, record_withdrawal, register, set_telegram_username
 from app.config import Settings, settings
 from app.fees import calculate_gross, split_service_fee
 from app.models import Community, Swap, SwapStatus
@@ -83,6 +83,35 @@ def test_database_refuses_invalid_names_inserted_by_hand(env, name):
         db.commit()
 
 
+@pytest.mark.parametrize("raw,stored", [("@Fulano_99", "fulano_99"), ("fulano", "fulano"), ("", None),
+                                       (None, None), ("  @abcde  ", "abcde")])
+def test_telegram_username_is_stored_lowercase_without_at(env, raw, stored):
+    with env["Session"]() as db:
+        assert register(db, "mi-comunidad", "contact", raw).telegram_username == stored
+
+
+@pytest.mark.parametrize("raw", ["abcd", "x" * 33, "fu-lano", "fu lano", "@@fulano", "ñandú"])
+def test_invalid_telegram_username_is_refused(env, raw):
+    with env["Session"]() as db, pytest.raises(CommunityError, match="invalid Telegram username"):
+        register(db, "mi-comunidad", "contact", raw)
+
+
+@pytest.mark.parametrize("raw", ["Fulano", "abcd", "fu-lano", "@fulano", "x" * 33])
+def test_database_refuses_invalid_telegram_usernames_inserted_by_hand(env, raw):
+    with env["Session"]() as db, pytest.raises(IntegrityError, match="ck_communities_telegram_username"):
+        db.add(Community(name="mi-comunidad", contact="contact", telegram_username=raw))
+        db.commit()
+
+
+def test_set_telegram_username_changes_and_removes_it(env):
+    _community(env)
+    with env["Session"]() as db:
+        assert set_telegram_username(db, "mi-comunidad", "@Otro_Admin").telegram_username == "otro_admin"
+        assert set_telegram_username(db, "mi-comunidad", "").telegram_username is None
+        with pytest.raises(CommunityError, match="does not exist"):
+            set_telegram_username(db, "no-existe", "fulano")
+
+
 def test_database_without_the_name_check_refuses_to_start(tmp_path, monkeypatch):
     """A database created before the CHECK existed must not start (no migrations)."""
     from sqlalchemy import create_engine
@@ -93,9 +122,10 @@ def test_database_without_the_name_check_refuses_to_start(tmp_path, monkeypatch)
             if table.name != "communities":
                 table.create(conn)
         conn.exec_driver_sql("CREATE TABLE communities (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-                             "name VARCHAR(32) NOT NULL UNIQUE, contact TEXT NOT NULL, created_at DATETIME NOT NULL)")
+                             "name VARCHAR(32) NOT NULL UNIQUE, contact TEXT NOT NULL, telegram_username VARCHAR(32), "
+                             "created_at DATETIME NOT NULL)")
     monkeypatch.setattr(app_db, "engine", engine)
-    with pytest.raises(RuntimeError, match="missing=\\['ck_communities_name_dns_label'\\]"):
+    with pytest.raises(RuntimeError, match="missing=\\['ck_communities_name_dns_label', 'ck_communities_telegram_username'\\]"):
         app_db.verify_schema()
 
 

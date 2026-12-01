@@ -136,6 +136,10 @@ services:
       - WATCHDOG_STATE_FILE=/control/watchdog-users.json
       # What has been reported: after a restart, what happened meanwhile is reported too.
       - WATCHDOG_MONITOR_FILE=/control/watchdog-monitor.json
+      # Community admins subscribed to their community's notices (/subscribe).
+      - WATCHDOG_COMMUNITY_SUBS_FILE=/control/watchdog-communities.json
+      # The operator's Telegram: community admins are told to write here to get paid.
+      - CONTACT_TELEGRAM=${CONTACT_TELEGRAM:-LucasJeffreyP2P}
       - WATCHDOG_LN2OC_URL=http://ln2oc:8000
       - WATCHDOG_HELD_ALERT_MINUTES=${WATCHDOG_HELD_ALERT_MINUTES:-30}
       - WATCHDOG_LND_CHECK_SECONDS=${WATCHDOG_LND_CHECK_SECONDS:-60}

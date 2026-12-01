@@ -189,6 +189,33 @@ HELP = """👁 <b>ln2oc watchdog</b>: solo mira, nunca mueve fondos.
 /halt — 🔴 frenar ln2oc (pide confirmación)"""
 
 
+# ---------------------------------------------------------------- community admins
+# A community admin sees only this: its community, what it earned, what it is owed.
+
+NOT_AUTHORIZED = "No estás autorizado para realizar esta operación."
+
+COMMUNITY_HELP = """👁 <b>ln2oc</b>: avisos para admins de comunidad.
+
+/subscribe — recibir un aviso cada vez que se completa un swap de tu comunidad
+/unsubscribe — dejar de recibirlos"""
+
+
+def community_subscribed_text(names: list[str]) -> str:
+    return (f"✅ Suscripto a los avisos de {', '.join(code(n) for n in names)}: te aviso cada vez que se "
+            f"completa un swap exitoso. /unsubscribe para dejar de recibirlos.")
+
+
+def community_unsubscribed_text(names: list[str]) -> str:
+    return f"Listo: ya no recibís avisos de {', '.join(code(n) for n in names)}."
+
+
+def community_success_text(name: str, swaps: int, earned_sat: int, owed_sat: int, contact: str) -> str:
+    what = ("Se completó un swap exitoso" if swaps == 1 else f"Se completaron {swaps} swaps exitosos")
+    return (f"✅ {what} en tu comunidad {code(name)}: ganaste <b>{sats(earned_sat)} sats</b>. "
+            f"Tu saldo a favor ahora es de <b>{sats(owed_sat)} sats</b>.\n"
+            f"Para cobrarlo, contactate con @{escape(contact)}.")
+
+
 def swap_row(s: dict) -> str:
     return (f"#{s['id']} {s['status']} {sats(s['amount_sat'])} sats → {code(s['btc_address'])}"
             f"{_community(s)} · {escape(str(s['created_at'])[:19])}")
@@ -222,8 +249,9 @@ def communities_text(rows: list[dict]) -> str:
         owed = c["earned_sat"] - c["paid_sat"]
         total += owed
         flag = " ⚠️ NEGATIVO" if owed < 0 else ""
+        admin = f" · admin @{escape(c['telegram_username'])}" if c.get("telegram_username") else ""
         lines.append(f"{code(c['name'])}: <b>{sats(owed)} sats</b> adeudados{flag} · ganado {sats(c['earned_sat'])}, "
-                     f"pagado {sats(c['paid_sat'])}, {c['swaps']} swap(s)")
+                     f"pagado {sats(c['paid_sat'])}, {c['swaps']} swap(s){admin}")
     lines.append(f"Total adeudado: <b>{sats(total)} sats</b>")
     return "\n".join(lines)
 

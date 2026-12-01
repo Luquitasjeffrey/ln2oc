@@ -25,7 +25,7 @@ def _next_lnd_check(bot, clock):
 # ---------------------------------------------------------------- config
 
 def test_config_ranges():
-    base = {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1"}
+    base = {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1", "CONTACT_TELEGRAM": "operador"}
     cfg = load(base)
     assert (cfg.held_alert_minutes, cfg.lnd_check_seconds, cfg.low_balance_sat) == (30, 60, 200_000)
     assert cfg.lnd_macaroon_path == "/lnd/readonly.macaroon"

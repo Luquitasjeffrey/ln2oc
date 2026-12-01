@@ -28,7 +28,7 @@ class FakeTelegram:
     def __init__(self):
         self.calls: list[tuple[str, str, dict]] = []  # (path prefix, method, params)
         self.updates: list[dict] = []
-        self.failures: list[list] = []  # [method, calls to let through first, HTTP code, error body]
+        self.failures: list[list] = []  # [method, calls to let through first, HTTP code, error body, chat id]
         self._next_update = 1
         self._next_msg = 100
         fake = self
@@ -43,7 +43,7 @@ class FakeTelegram:
                 if not prefix.startswith(f"/bot{TOKEN}"):
                     return self._reply(401, {"ok": False, "description": "Unauthorized"})
                 for f in fake.failures:
-                    if f[0] == method:
+                    if f[0] == method and f[4] in (None, params.get("chat_id")):
                         if f[1] == 0:
                             fake.failures.remove(f)
                             return self._reply(f[2], {"ok": False, **f[3]})
@@ -77,12 +77,12 @@ class FakeTelegram:
         return True
 
     # helpers for the tests
-    def fail(self, method, code, description="Bad Gateway", after=0, retry_after=None):
-        """The (after+1)-th next call to `method` fails with HTTP `code`."""
+    def fail(self, method, code, description="Bad Gateway", after=0, retry_after=None, chat_id=None):
+        """The (after+1)-th next call to `method` (to `chat_id`, if given) fails with HTTP `code`."""
         body = {"error_code": code, "description": description}
         if retry_after is not None:
             body["parameters"] = {"retry_after": retry_after}
-        self.failures.append([method, after, code, body])
+        self.failures.append([method, after, code, body, chat_id])
 
     def push_message(self, user_id, text, chat_type="private", username=None):
         self._push({"message": {"message_id": 1, "from": {"id": user_id, "username": username or f"u{user_id}"},
@@ -162,9 +162,12 @@ class Ln2ocDB:
             self.set(i, status="SUCCESS", txid=txid, raw_tx="deadbeef", actual_fee_sat=share,
                      payout_sat=gross - share, fee_rate_sat_vb=3)
 
-    def add_community(self, name, contact="secret-contact@example") -> int:
-        return self.conn.execute("INSERT INTO communities (name, contact, created_at) VALUES (?, ?, ?)",
-                                 (name, contact, _now())).lastrowid
+    def add_community(self, name, contact="secret-contact@example", telegram=None) -> int:
+        return self.conn.execute("INSERT INTO communities (name, contact, telegram_username, created_at) "
+                                 "VALUES (?, ?, ?, ?)", (name, contact, telegram, _now())).lastrowid
+
+    def set_community_admin(self, community_id, telegram):
+        self.conn.execute("UPDATE communities SET telegram_username = ? WHERE id = ?", (telegram, community_id))
 
     def add_withdrawal(self, community_id, amount):
         self.conn.execute("INSERT INTO community_withdrawals (community_id, amount_sat, created_at) VALUES (?, ?, ?)",
@@ -245,6 +248,8 @@ def cfg(tmp_path, tg, ln2oc, db):
     return load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": f"{ADMIN}, {ADMIN2}, @{OPERATOR_NAME}",
                  "WATCHDOG_STATE_FILE": str(control / "watchdog-users.json"),
                  "WATCHDOG_MONITOR_FILE": str(control / "watchdog-monitor.json"),
+                 "WATCHDOG_COMMUNITY_SUBS_FILE": str(control / "watchdog-communities.json"),
+                 "CONTACT_TELEGRAM": "@Operador_LN",
                  "TELEGRAM_API_URL": tg.url, "WATCHDOG_DB_PATH": db.path,
                  "WATCHDOG_HALT_FILE": str(control / "HALT"), "WATCHDOG_LN2OC_URL": ln2oc.url,
                  "WATCHDOG_POLL_SECONDS": "1"})

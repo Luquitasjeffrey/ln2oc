@@ -30,6 +30,8 @@ class Config:
     lnd_tls_server_name: str | None
     lnd_check_seconds: int   # pace of the LND checks
     low_balance_sat: int     # spendable on-chain balance below this is reported (0: off)
+    community_subs_file: str  # community admins subscribed to their notices (see subscriptions.py)
+    operator_contact: str     # CONTACT_TELEGRAM, without "@": who a community admin asks to get paid
 
 
 _TOKEN_RE = re.compile(r"\d+:[A-Za-z0-9_-]{20,}")
@@ -83,6 +85,11 @@ def load(env=os.environ) -> Config:
     lnd_check = _int("WATCHDOG_LND_CHECK_SECONDS", 60, 10, 3600)
     low_balance = _int("WATCHDOG_LOW_BALANCE_SAT", 200_000, 0, 21_000_000 * 100_000_000)
 
+    contact = env.get("CONTACT_TELEGRAM", "").strip().removeprefix("@")
+    if not USERNAME_RE.fullmatch(contact):
+        errors.append("CONTACT_TELEGRAM missing or not a Telegram username (the operator's: community admins "
+                      "are told to write to it to get paid)")
+
     halt_file = env.get("WATCHDOG_HALT_FILE", "/control/HALT")
     state_file = env.get("WATCHDOG_STATE_FILE", "/control/watchdog-users.json")
     monitor_file = env.get("WATCHDOG_MONITOR_FILE", "/control/watchdog-monitor.json")
@@ -98,4 +105,6 @@ def load(env=os.environ) -> Config:
                   lnd_macaroon_path=env.get("WATCHDOG_LND_MACAROON_PATH", "/lnd/readonly.macaroon"),
                   lnd_tls_cert_path=env.get("WATCHDOG_LND_TLS_CERT_PATH", "/lnd/tls.cert"),
                   lnd_tls_server_name=env.get("WATCHDOG_LND_TLS_SERVER_NAME", "").strip() or None,
-                  lnd_check_seconds=lnd_check, low_balance_sat=low_balance)
+                  lnd_check_seconds=lnd_check, low_balance_sat=low_balance,
+                  community_subs_file=env.get("WATCHDOG_COMMUNITY_SUBS_FILE", "/control/watchdog-communities.json"),
+                  operator_contact=contact)

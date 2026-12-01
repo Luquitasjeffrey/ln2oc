@@ -20,13 +20,19 @@ def _halt_nonce(tg):
 # ---------------------------------------------------------------- config & startup
 
 def test_config_requires_token_and_users():
-    with pytest.raises(ConfigError, match="TELEGRAM_BOT_TOKEN.*TELEGRAM_ALLOWED_USERS"):
+    with pytest.raises(ConfigError, match="TELEGRAM_BOT_TOKEN.*TELEGRAM_ALLOWED_USERS.*CONTACT_TELEGRAM"):
         load({})
     for bad in ("lucas_jeffrey", "@abc", "@with-dash", "@" + "x" * 33):
         with pytest.raises(ConfigError, match="neither a numeric"):
-            load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": bad})
-    cfg = load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1, @LucasJeffreyP2P, 2,"})
+            load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": bad, "CONTACT_TELEGRAM": "LucasJeffreyP2P"})
+    for bad in ("", "abc", "with-dash", "@"):
+        with pytest.raises(ConfigError, match="CONTACT_TELEGRAM"):
+            load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1", "CONTACT_TELEGRAM": bad})
+    cfg = load({"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1, @LucasJeffreyP2P, 2,",
+                "CONTACT_TELEGRAM": "@LucasJeffreyP2P"})
     assert cfg.allowed_ids == {1, 2} and cfg.allowed_usernames == {"lucasjeffreyp2p"}
+    assert cfg.operator_contact == "LucasJeffreyP2P"
+    assert cfg.community_subs_file == "/control/watchdog-communities.json"
     assert cfg.halt_file == "/control/HALT" and cfg.state_file == "/control/watchdog-users.json"
     assert not cfg.test_env
 
@@ -162,7 +168,7 @@ def test_ignores_strangers_and_groups(bot, tg, db):
     tg.push_button(STRANGER, "halt:whatever")
     tg.push_message(ADMIN, "/status", chat_type="group")
     bot.run_once()
-    assert tg.sent(STRANGER) == []
+    assert [m["text"] for m in tg.sent(STRANGER)] == [fmt.NOT_AUTHORIZED] * 2  # the button: nothing
     assert [m for m in tg.sent(ADMIN) if "esperando" in m["text"] or "Órdenes" in m["text"]] == []
     assert not os.path.exists(bot.cfg.halt_file)
 
@@ -316,7 +322,7 @@ def test_bound_username_from_another_id_is_ignored(bot, tg, cfg):
     tg.push_message(STRANGER, "/halt", username=OPERATOR_NAME)
     tg.push_button(STRANGER, "halt:x")
     bot.run_once()
-    assert tg.sent(STRANGER) == []
+    assert [m["text"] for m in tg.sent(STRANGER)] == [fmt.NOT_AUTHORIZED] * 2  # the button: nothing
     assert tg.texts(ADMIN).count("escribió desde el id 9999") == 1  # reported once
     assert not os.path.exists(cfg.halt_file)
     assert json.load(open(cfg.state_file)) == {"op_user": OPERATOR}

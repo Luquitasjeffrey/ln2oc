@@ -10,7 +10,13 @@ Every message goes through an outbox: a message leaves it only once Telegram acc
 it, and what has been reported is saved (monitor.py) only once the outbox is empty, so
 no notice is ever lost, not even across a restart (one may be repeated). Telegram
 unreachable, 5xx or 429: wait and retry, in the same process (RETRY_MIN..RETRY_MAX s).
-Any other error (DB unreadable, a bad token...) ends the process; docker restarts it."""
+Any other error (DB unreadable, a bad token...) ends the process; docker restarts it.
+
+Community admins (communities.telegram_username) are a separate, much smaller audience:
+they only have /subscribe and /unsubscribe, and only get, once per turn, how much their
+community earned and is owed. Anyone else who is not an operator is told they are not
+authorized. A message to anyone who is not an operator that Telegram refuses (e.g. they
+blocked the bot) is dropped, never fatal: no outsider can stop the watchdog."""
 import logging
 import secrets
 import time
@@ -22,7 +28,8 @@ from ln2oc_watchdog.config import Config
 from ln2oc_watchdog.control import halt_info, ln2oc_up, request_halt
 from ln2oc_watchdog.db import ReadOnlyDB
 from ln2oc_watchdog.lnd import LndDown, ReadOnlyLnd
-from ln2oc_watchdog.monitor import Monitor
+from ln2oc_watchdog.monitor import Event, Monitor
+from ln2oc_watchdog.subscriptions import Subscriptions
 from ln2oc_watchdog.telegram import Telegram, TelegramError
 from ln2oc_watchdog.users import Users
 
@@ -58,7 +65,9 @@ class Watchdog:
         self.users = Users(cfg.allowed_ids, cfg.allowed_usernames, cfg.state_file)
         self.db = ReadOnlyDB(cfg.db_path)
         self.monitor = Monitor(self.db, cfg.monitor_file)
-        self.outbox: deque[tuple[int, str, dict | None]] = deque()  # (chat id, text, reply markup)
+        self.subs = Subscriptions(cfg.community_subs_file)
+        # (chat id, text, reply markup, to an operator?)
+        self.outbox: deque[tuple[int, str, dict | None, bool]] = deque()
         self._booted = False
         self._retry = RETRY_MIN
         self.offset: int | None = None
@@ -162,6 +171,7 @@ class Watchdog:
         lines += self._lnd_lines()
         for message in fmt.pack(lines):
             self.broadcast(message)
+        self._community_notices(events)
         self._flush()
         self.monitor.save()  # everything polled so far was delivered
 
@@ -225,17 +235,56 @@ class Watchdog:
                                f"Cancelala a mano: {fmt.code('lncli cancelinvoice ' + s['payment_hash'])}")
         return out
 
+    def _community_notices(self, events: list[Event]) -> None:
+        """One message per subscribed community per turn: how many of its swaps succeeded,
+        what it earned on them and what it is owed now. Nothing else about the swaps."""
+        earned: dict[int, list[int]] = {}
+        for e in events:
+            s = e.swap
+            if e.kind == "status" and s["status"] == "SUCCESS" and s["community_id"] is not None:
+                n = earned.setdefault(s["community_id"], [0, 0])
+                n[0] += 1
+                n[1] += s["community_fee_sat"] or 0
+        for cid, (swaps, sats) in sorted(earned.items()):
+            sub = self.subs.get(cid)
+            if sub is None:
+                continue
+            row = self.db.community_balance(cid)
+            if row is None or row["telegram_username"] != sub["username"]:
+                self.subs.drop(cid)
+                logger.warning("Community %s: admin is no longer @%s, subscription dropped", sub["name"], sub["username"])
+                self.broadcast(f"🔕 @{fmt.escape(sub['username'])} ya no es admin de {fmt.code(sub['name'])}: "
+                               f"se dio de baja su suscripción")
+                continue
+            self._send(sub["chat_id"], fmt.community_success_text(sub["name"], swaps, sats, row["owed_sat"],
+                                                                  self.cfg.operator_contact), operator=False)
+
     def broadcast(self, text: str) -> None:
         for user_id in self.users.recipients():
             self._send(user_id, text)
 
-    def _send(self, chat_id: int, text: str, reply_markup: dict | None = None) -> None:
-        self.outbox.append((chat_id, text, reply_markup))
+    def _send(self, chat_id: int, text: str, reply_markup: dict | None = None, operator: bool = True) -> None:
+        self.outbox.append((chat_id, text, reply_markup, operator))
 
     def _flush(self) -> None:
-        """In order; a message leaves the outbox only once Telegram accepted it."""
+        """In order; a message leaves the outbox only once Telegram accepted it. To anyone
+        who is not an operator, a refusal (not a transient failure) drops the message and
+        that chat's subscriptions: an outsider blocking the bot must not stop it."""
         while self.outbox:
-            self.tg.send(*self.outbox[0])
+            chat_id, text, markup, operator = self.outbox[0]
+            try:
+                self.tg.send(chat_id, text, markup)
+            except TelegramError as e:
+                if operator or e.transient:
+                    raise
+                self.outbox.popleft()
+                names = self.subs.drop_chat(chat_id)
+                logger.warning("Telegram refused a message to %s (%s): dropped%s", chat_id, e,
+                               f", unsubscribed from {names}" if names else "")
+                if names:
+                    self.broadcast(f"🔕 No le pude escribir al admin de {', '.join(fmt.code(n) for n in names)} "
+                                   f"({fmt.code(str(e)[:200])}): se dio de baja su suscripción")
+                continue
             self.outbox.popleft()
 
     def _authorize(self, user: dict) -> bool:
@@ -263,17 +312,50 @@ class Watchdog:
         if not msg:
             return
         user = msg.get("from", {})
-        if msg.get("chat", {}).get("type") != "private" or not self._authorize(user):
+        if msg.get("chat", {}).get("type") != "private" or type(user.get("id")) is not int:
             logger.warning("Ignoring message from user id %s (@%s), chat %s",
                            user.get("id"), user.get("username"), msg.get("chat", {}).get("id"))
             return
         text = (msg.get("text") or "").strip()
+        if not self._authorize(user):
+            self._community_command(user, text)
+            return
         if not text.startswith("/"):
             self._send(msg["chat"]["id"], fmt.HELP)
             return
         cmd, *args = text.split()
         cmd = cmd.split("@")[0].lower()
         self._send(msg["chat"]["id"], *self._command(cmd, args))
+
+    def _community_command(self, user: dict, text: str) -> None:
+        """Everyone who is not an operator. Only /subscribe and /unsubscribe exist here, and
+        only for a community's admin; to anyone else: not authorized."""
+        chat_id = user["id"]  # a private chat
+        username = (user.get("username") or "").lower()
+        cmd = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+        admin_of = self.db.communities_of_admin(username) if username else []
+        logger.info("Message from non-operator %s (@%s): %r, admin of %s", chat_id, username, cmd,
+                    [c["name"] for c in admin_of])
+        if cmd == "/unsubscribe":
+            names = self.subs.drop_chat(chat_id)
+            if names:
+                self._send(chat_id, fmt.community_unsubscribed_text(names), operator=False)
+                self.broadcast(f"🔕 @{fmt.escape(username or str(chat_id))} se dio de baja de los avisos de "
+                               f"{', '.join(fmt.code(n) for n in names)}")
+            else:
+                self._send(chat_id, "No estabas suscripto." if admin_of else fmt.NOT_AUTHORIZED, operator=False)
+            return
+        if not admin_of:
+            self._send(chat_id, fmt.NOT_AUTHORIZED, operator=False)
+            return
+        if cmd == "/subscribe":
+            new = self.subs.subscribe(admin_of, username, chat_id)
+            self._send(chat_id, fmt.community_subscribed_text([c["name"] for c in admin_of]), operator=False)
+            if new:
+                self.broadcast(f"🔔 @{fmt.escape(username)} (id {chat_id}) se suscribió a los avisos de "
+                               f"{', '.join(fmt.code(n) for n in new)}")
+            return
+        self._send(chat_id, fmt.COMMUNITY_HELP, operator=False)
 
     def _command(self, cmd: str, args: list[str]) -> tuple[str, dict | None] | tuple[str]:
         if cmd in ("/start", "/help"):
