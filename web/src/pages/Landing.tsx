@@ -23,7 +23,7 @@ const FAQ: [string, string][] = [
   ["¿Por qué solo direcciones bc1q… o bc1p…?",
    "Una Lightning Address va en minúsculas, y las direcciones legacy (1…, 3…) distinguen mayúsculas: una wallet que las pase a minúsculas las rompe. SegWit y Taproot no tienen ese problema."],
   ["¿Es un swap atómico?",
-   "No. Entre que el servicio cobra tu pago y publica tu tx pasan segundos en los que el operador tiene tu plata. Si algo falla justo ahí, el servicio se frena y una persona lo resuelve: el operador te debe el payout."],
+   "No. Entre que el servicio cobra tu pago y publica tu tx pasan segundos en los que el operador tiene tu plata: tenés que confiar en él. Un operador malicioso podría quedarse con tus sats. Si algo falla justo ahí sin mala fe, el servicio se frena y una persona lo resuelve: el operador te debe el payout."],
 ];
 
 export default function Landing() {
@@ -48,6 +48,13 @@ export default function Landing() {
             Tu Lightning Address es tu dirección de Bitcoin. Te pagan por Lightning, o te pagás vos desde tu wallet caliente, y
             los sats aterrizan on-chain en una dirección cuyas llaves solo tenés vos.
           </p>
+          <aside className="custody-warn" role="note" aria-labelledby="h-custody">
+            <h2 id="h-custody">Esto NO es un swap atómico</h2>
+            <p>
+              Entre que ln2oc cobra tu pago Lightning y publica tu tx on-chain, <b>el operador tiene tus sats</b>.
+              Un operador malicioso podría quedárselos. Usalo solo con montos que estés dispuesto a confiarle.
+            </p>
+          </aside>
           <div className="hero-maker">
             <AddressMaker withPay />
             <div className="addr-legend">
