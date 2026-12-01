@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkCommunity, cleanCommunity, validCommunity } from "./community";
+import { API_URL } from "./info";
 
 describe("validCommunity (same rule as app/community.py)", () => {
   it("accepts DNS labels", () => {
@@ -23,7 +24,7 @@ describe("checkCommunity (asks the LNURL metadata with ?community=)", () => {
     const f = reply(200, { tag: "payRequest" });
     vi.stubGlobal("fetch", f);
     expect(await checkCommunity("bc1qx", "mi-comunidad")).toBe("ok");
-    expect(f.mock.calls[0][0]).toBe("/.well-known/lnurlp/bc1qx?community=mi-comunidad");
+    expect(f.mock.calls[0][0]).toBe(`${API_URL}/.well-known/lnurlp/bc1qx?community=mi-comunidad`);
   });
   it("unknown on 400 Unknown community", async () => {
     vi.stubGlobal("fetch", reply(400, { status: "ERROR", reason: "Unknown community 'x' (…)" }));
