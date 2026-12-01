@@ -6,7 +6,7 @@ import { useInstanceInfo } from "../lib/info";
 
 const CARDS: [string, string, string][] = [
   ["/docs/usuarios/", "Usuarios", "Armar tu Lightning Address, cuánto te llega, qué pasa si algo falla."],
-  ["/docs/comunidades/", "Community leaders", "Ofrecer retiro on-chain a tus usuarios con un parámetro y llevarte una parte."],
+  ["/docs/comunidades/", "Community leaders", "Ofrecer retiro on-chain a tus usuarios con tu nombre en su Lightning Address, sin tocar código, y llevarte una parte."],
   ["/docs/operadores/", "Operadores", "Capital, liquidez, reponer el saldo on-chain, registrar y pagar comunidades."],
   ["/docs/desarrolladores/", "Desarrolladores", "La API LNURL, el hook de comunidades, correrlo y testearlo."],
 ];

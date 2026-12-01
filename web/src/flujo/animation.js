@@ -36,14 +36,14 @@ export function mountFlow(root, initial = "user") {
     community: {
       name: "Comunidades",
       scenes: [
-        { k: "c-hook",  a: 0,  b: 7,  step: "Paso 1", title: "Tu servicio suma un parámetro",
-          cap: "Tu exchange, wallet o sistema de pagos arma la Lightning Address del usuario y, al pedir la invoice, agrega ?community=tu-comunidad. Nada más cambia." },
+        { k: "c-hook",  a: 0,  b: 7,  step: "Paso 1", title: "Tu comunidad en la dirección",
+          cap: "Tu usuario retira a su Lightning Address con tu comunidad como subdominio: bc1q…@tu-comunidad.ln2oc.com. Anda con cualquier wallet, sin que toques nada." },
         { k: "c-pay",   a: 7,  b: 14, step: "Paso 2", title: "Tu usuario retira on-chain",
           cap: "El usuario paga por Lightning y sus sats llegan on-chain a su cold wallet. Paga exactamente lo mismo que sin comunidad." },
         { k: "c-split", a: 14, b: 21, step: "Paso 3", title: "La comisión se reparte",
           cap: "De la comisión de 0,7 %, el 0,1 % es de tu comunidad. En un retiro de 100.000 sats: 600 para el operador y 100 para vos." },
         { k: "c-sum",   a: 21, b: 28, step: "Paso 4", title: "Cada retiro suma",
-          cap: "Cada swap exitoso que llega con tu parámetro suma a lo que se te debe. No hay saldo guardado: sale de los swaps exitosos menos lo que ya se te pagó." },
+          cap: "Cada swap exitoso que llega por tu comunidad suma a lo que se te debe. No hay saldo guardado: sale de los swaps exitosos menos lo que ya se te pagó." },
         { k: "c-paid",  a: 28, b: 34, step: "Paso 5", title: "El operador te paga",
           cap: "El operador te liquida por Lightning, a una invoice o a tu Lightning Address, y registra el pago. El contador vuelve a cero." },
         { k: "c-end",   a: 34, b: 39, step: "", title: "Resumen" },
@@ -57,7 +57,7 @@ export function mountFlow(root, initial = "user") {
         { k: "actors",  a: 3,    b: 6,    step: "Los actores",   title: "Los actores",
           cap: "Tres lugares: la billetera Lightning de quien paga, un nodo LN dedicado solo a ln2oc y tu cold wallet." },
         { k: "invoice", a: 6,    b: 11,   step: "Paso 1",        title: "Pedir la invoice",
-          cap: "Tu wallet pide la invoice. Si el pago viene por una comunidad, su servicio agrega ?community=<handle> al pedido, y nada más cambia. El nodo genera un secreto, el preimage, y emite una hold invoice atada a su hash." },
+          cap: "Tu wallet pide la invoice. Si la dirección trae una comunidad (bc1q…@<handle>.ln2oc.com, o ?community=<handle>), el pedido la arrastra, y nada más cambia. El nodo genera un secreto, el preimage, y emite una hold invoice atada a su hash." },
         { k: "pay",     a: 11,   b: 16.5, step: "Paso 2",        title: "El pago queda retenido",
           cap: "Pagás. El HTLC llega y la invoice pasa a ACCEPTED: la plata está retenida, nadie la cobró todavía. El worker lo ve en su próxima consulta de invoices pendientes (LookupInvoice) y el swap pasa a INVOICE_HOLD." },
         { k: "check",   a: 16.5, b: 20,   step: "Paso 3",        title: "Chequear el saldo",
@@ -656,13 +656,12 @@ export function mountFlow(root, initial = "user") {
     panel(MB, 16, PURPLE, show);
     const X = MB.x + 24;
     text("Tu comunidad", MB.x + MB.w / 2, MB.y + 46, { font: `600 28px ${SERIF}`, align: "center", alpha: lab });
-    text("exchange P2P · wallet · pagos", MB.x + MB.w / 2, MB.y + 72, { font: `12px ${MONO}`, color: C.dim, align: "center", alpha: lab });
+    text("sin integrar nada", MB.x + MB.w / 2, MB.y + 72, { font: `12px ${MONO}`, color: C.dim, align: "center", alpha: lab });
     text("Retirar on-chain", X, MB.y + 116, { font: `600 18px ${SERIF}`, alpha: lab });
-    text("pide la invoice a", X, MB.y + 148, { font: `12px ${MONO}`, color: C.dim, alpha: lab });
-    text("/.well-known/lnurlp/", X, MB.y + 172, { font: `13px ${MONO}`, color: C.dim, write: P("c-hook", 0.25, 0.4), alpha: lab });
-    text("bc1qmefue372…", X, MB.y + 192, { font: `13px ${MONO}`, color: C.gold, write: P("c-hook", 0.35, 0.5), alpha: lab });
-    text("?community=", X, MB.y + 220, { font: `600 15px ${MONO}`, color: PURPLE, write: P("c-hook", 0.5, 0.62), alpha: lab });
-    text("tu-comunidad", X, MB.y + 242, { font: `600 15px ${MONO}`, color: PURPLE, write: P("c-hook", 0.6, 0.74), alpha: lab });
+    text("tu usuario paga a", X, MB.y + 148, { font: `12px ${MONO}`, color: C.dim, alpha: lab });
+    text("bc1qmefue372…", X, MB.y + 180, { font: `13px ${MONO}`, color: C.gold, write: P("c-hook", 0.25, 0.4), alpha: lab });
+    text("@tu-comunidad", X, MB.y + 214, { font: `600 15px ${MONO}`, color: PURPLE, write: P("c-hook", 0.4, 0.62), alpha: lab });
+    text(".ln2oc.com", X, MB.y + 236, { font: `13px ${MONO}`, color: C.dim, write: P("c-hook", 0.6, 0.74), alpha: lab });
     pulse(X + 80, MB.y + 230, P("c-hook", 0.74, 0.92), PURPLE);
     // owed counter (inside the community panel)
     const sum = after("c-sum"), paid = after("c-paid", 0.55);
@@ -739,7 +738,7 @@ export function mountFlow(root, initial = "user") {
       ctx.save(); ctx.globalAlpha = 0.92 * p; ctx.fillStyle = C.bg; ctx.fillRect(0, 96, W, H - 96); ctx.restore();
       text("Tus usuarios retiran on-chain.", W / 2, 300, { font: `600 46px ${SERIF}`, align: "center", write: P("c-end", 0.1, 0.45), alpha: p });
       text("Vos te llevás una parte.", W / 2, 362, { font: `600 46px ${SERIF}`, color: PURPLE, align: "center", write: P("c-end", 0.35, 0.65), alpha: p });
-      text("Sin construir nada: un parámetro en la URL.", W / 2, 440,
+      text("Sin tocar nada: tu nombre en la dirección.", W / 2, 440,
         { font: `italic 24px ${SERIF}`, color: C.dim, align: "center", alpha: P("c-end", 0.6, 0.85) });
     }
   }

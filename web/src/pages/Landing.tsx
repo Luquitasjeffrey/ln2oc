@@ -169,8 +169,8 @@ export default function Landing() {
                 <span>Te registra con un nombre: minúsculas, números y guiones. Sin firmar nada ni bloquear fondos.</span>
               </li>
               <li>
-                <b>Sumás un parámetro</b>
-                <span>Tu servicio resuelve la Lightning Address como siempre y agrega <code>?community=tu-comunidad</code>.</span>
+                <b>Tus usuarios la ponen en su dirección</b>
+                <span>Retiran a <code>{`bc1q…@tu-comunidad.${info.domain}`}</code>, desde cualquier wallet. No tocás nada: ni código ni integración.</span>
               </li>
               <li>
                 <b>Cobrás lo acumulado</b>
@@ -179,7 +179,11 @@ export default function Landing() {
             </ol>
             <div className="comm-side">
               <pre>
-                <span className="c">{"# tu usuario te da su Lightning Address"}</span>
+                <span className="c">{"# la Lightning Address de tu usuario, con tu comunidad"}</span>
+                {"\nbc1q…@"}
+                <span className="hl">{"tu-comunidad"}</span>
+                {`.${info.domain}\n\n`}
+                <span className="c">{"# si tu servicio ya resuelve LNURL, también vale"}</span>
                 {`\nGET https://${info.domain}/.well-known/lnurlp/bc1q…`}
                 <span className="hl">{"?community=tu-comunidad"}</span>
               </pre>
@@ -202,7 +206,7 @@ export default function Landing() {
           <div className="anim">
             <FlowPlayer
               scenarios={["community"]}
-              label="Animación para comunidades: tu servicio agrega ?community= al pedir la invoice, tu usuario retira on-chain, la comisión se reparte entre el operador y tu comunidad, y el operador te liquida lo acumulado por Lightning."
+              label="Animación para comunidades: tu usuario retira a su Lightning Address con tu comunidad como subdominio, la comisión se reparte entre el operador y tu comunidad, y el operador te liquida lo acumulado por Lightning."
             />
           </div>
           <div className="comm-cta">

@@ -200,9 +200,10 @@ sequenceDiagram
     participant L as LND (nodo dedicado)
     participant B as Bitcoin (cold wallet)
 
-    Note over P,B: 1. LIGHTNING ADDRESS  bc1q…@ln2oc.com
-    C->>S: GET /.well-known/lnurlp/bc1q…?community=nombre
-    P->>S: o directo: GET /.well-known/lnurlp/bc1q…
+    Note over P,B: 1. LIGHTNING ADDRESS  bc1q…@ln2oc.com · bc1q…@nombre.ln2oc.com
+    P->>S: GET /.well-known/lnurlp/bc1q… (Host: nombre.ln2oc.com)
+    C->>S: o su servicio: GET /.well-known/lnurlp/bc1q…?community=nombre
+    P->>S: sin comunidad: GET /.well-known/lnurlp/bc1q…
     S-->>P: payRequest: callback, min / max, metadata
 
     Note over P,B: 2. INVOICE
@@ -225,7 +226,7 @@ sequenceDiagram
     S->>L: PublishTransaction
     L-->>B: 99.169 sats on-chain (SUCCESS)
 
-    Note over P,B: 5. COMUNIDAD (si vino con ?community=)
+    Note over P,B: 5. COMUNIDAD (si vino por una)
     S->>S: 600 para el operador, 100 se le deben a la comunidad
     S-->>C: el operador liquida a mano, por Lightning
 ```

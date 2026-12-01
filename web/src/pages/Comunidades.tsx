@@ -61,9 +61,12 @@ export default function Comunidades() {
             </p>
           </li>
           <li>
-            <h3>Agregá el handle en tu integración</h3>
+            <h3>Tus usuarios retiran con tu handle</h3>
             <p>
-              Tu servicio resuelve la Lightning Address de tu usuario como siempre y le agrega <code>?community=&lt;handle&gt;</code> a la URL de LNURL-pay. ln2oc lo arrastra al callback, y el swap queda asociado a tu comunidad.
+              <b>Sin tocar nada</b>: el handle va como subdominio de la Lightning Address, <code>bc1q…@mi-comunidad.{info.domain}</code>. Anda con cualquier wallet, sin integración ni código de tu lado. Para que nadie se equivoque al escribirla, pasales el link <code>{`https://${info.domain}/?community=mi-comunidad`}</code>: el armador de la home les deja la dirección lista, con tu comunidad ya verificada. El contra: tu comunidad queda a la vista en la dirección.
+            </p>
+            <p>
+              <b>Si tu servicio ya resuelve Lightning Addresses</b> (un exchange que paga retiros, por ejemplo), también puede agregar el handle él mismo: resuelve la Lightning Address de tu usuario como siempre y le agrega <code>?community=&lt;handle&gt;</code> a la URL de LNURL-pay. ln2oc lo arrastra al callback, y el swap queda asociado a tu comunidad.
             </p>
             <pre>
               <span className="c">{`# tu usuario te da: bc1q…@${info.domain}`}</span>
@@ -74,9 +77,6 @@ export default function Comunidades() {
             </pre>
             <p>
               Si el handle no existe o está mal escrito, la respuesta es un error 400: te enterás enseguida en vez de perder tu parte sin saberlo.
-            </p>
-            <p>
-              <b>Sin tocar código</b>: el handle también va como subdominio de la Lightning Address, <code>bc1q…@mi-comunidad.{info.domain}</code>. Anda con cualquier wallet, sin integración. El contra: depende de que tu usuario la escriba así, y tu comunidad queda a la vista en la dirección. Para que no se equivoque, pasale el link <code>{`https://${info.domain}/?community=mi-comunidad`}</code>: el armador de la home le deja la dirección lista, con tu comunidad ya verificada.
             </p>
           </li>
           <li>
@@ -94,23 +94,23 @@ export default function Comunidades() {
       <section aria-labelledby="h-seq">
         <h2 id="h-seq" className="read">El recorrido completo</h2>
         <p className="read">
-          Desde que tu servicio pide la invoice con tu nombre hasta que el operador te liquida. El reembolso, cuando el nodo no tiene saldo, está en <a href="/docs/#secuencia">Cómo funciona</a>: en ese caso tu comunidad no cobra nada, porque no hubo swap.
+          Desde que se pide la invoice con tu nombre hasta que el operador te liquida. El reembolso, cuando el nodo no tiene saldo, está en <a href="/docs/#secuencia">Cómo funciona</a>: en ese caso tu comunidad no cobra nada, porque no hubo swap.
         </p>
         <Sequence title="Un retiro que llega por tu comunidad: la Lightning Address, la hold invoice, el payout on-chain y tu parte de la comisión." participants={PARTICIPANTS} steps={SUCCESS} />
         <div style={{ marginTop: "2rem" }}>
           <FlowPlayer
             scenarios={["community"]}
-            label="Animación para comunidades: tu servicio agrega ?community= al pedir la invoice, tu usuario retira on-chain, la comisión se reparte entre el operador y tu comunidad, y el operador te liquida lo acumulado por Lightning."
+            label="Animación para comunidades: tu usuario retira a su Lightning Address con tu comunidad como subdominio, la comisión se reparte entre el operador y tu comunidad, y el operador te liquida lo acumulado por Lightning."
           />
         </div>
       </section>
       <section className="read" aria-labelledby="h-users">
         <h2 id="h-users">Para tus usuarios no cambia nada</h2>
         <ul className="facts">
-          <li><b>Usan la misma Lightning Address</b>: <code>bc1q…@{info.domain}</code>. El handle lo agrega tu servicio, no ellos (salvo que usen la variante por subdominio).</li>
+          <li><b>Su misma dirección, con tu handle</b>: <code>bc1q…@mi-comunidad.{info.domain}</code> en vez de <code>bc1q…@{info.domain}</code>. Si tu servicio agrega <code>?community=</code>, ni eso.</li>
           <li><b>Pagan lo mismo y reciben lo mismo</b>: tu parte sale de la comisión del operador.</li>
           <li>
-            <b>Una wallet común sigue funcionando</b> sin el parámetro: es un hook cooperativo sobre LNURL, opcional. Sin <code>?community=</code> la respuesta es idéntica a la de siempre, y el operador se queda la comisión completa.
+            <b>Una wallet común sigue funcionando</b> sin tu handle: es opcional. Sin subdominio ni <code>?community=</code> la respuesta es idéntica a la de siempre, y el operador se queda la comisión completa.
           </li>
         </ul>
       </section>
