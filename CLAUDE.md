@@ -146,7 +146,7 @@ Artifact maestro "ln2oc": https://claude.ai/artifact/6LgQxcXLa1o3efcnLxiFkx (pá
 9. Prueba en testnet4 con wallets reales. Preparada: `BITCOIN_NETWORK=testnet4`, guía en `docs/testnet4.md`, `.env.testnet4.example` y `scripts/lnaddr_pay.py` (paga una Lightning Address como una wallet, contra el dominio real). Falta: nodos, dominio con HTTPS y la prueba en sí. No se confirmó ninguna wallet móvil que pague Lightning Address en testnet4 (candidata: ZEUS remoto contra el LND pagador). Signet no está soportado.
 
 **Operativo**
-10. Nodo (hecho: servicio `lnd` del compose, ver `docs/prod.md`; falta crear la wallet y fondearlo) y dominio dedicados. Dominio y HTTPS hechos: túnel de Cloudflare `ln2oc` (servicio `cloudflared`, perfil `tunnel`). Hoy el túnel lo corre el compose de **dev (regtest)**: `https://ln2oc.com` sirve regtest hasta pasarlo a prod (un solo conector a la vez, ver `docs/prod.md`).
+10. Nodo (hecho: servicio `lnd` del compose, ver `docs/prod.md`; wallet creada el 2026-11-30, falta fondearlo) y dominio dedicados. Dominio y HTTPS hechos: túnel de Cloudflare `ln2oc` (servicio `cloudflared`, perfil `tunnel`). El túnel lo corre **prod** desde el 2026-11-30: `https://ln2oc.com` sirve mainnet; dev queda sin túnel ni bot (un solo conector a la vez, ver `docs/prod.md`).
 11. Aviso cuando el saldo on-chain gastable baja de un umbral (la reposición en sí es manual). Hecho en el watchdog (`WATCHDOG_LOW_BALANCE_SAT`).
 
 
