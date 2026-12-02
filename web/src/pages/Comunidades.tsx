@@ -63,7 +63,7 @@ export default function Comunidades() {
           <li>
             <h3>Tus usuarios retiran con tu handle</h3>
             <p>
-              <b>Sin tocar nada</b>: el handle va como subdominio de la Lightning Address, <code>bc1q…@mi-comunidad.{info.domain}</code>. Anda con cualquier wallet, sin integración ni código de tu lado. Para que nadie se equivoque al escribirla, pasales el link <code>{`https://${info.domain}/?community=mi-comunidad`}</code>: el armador de la home les deja la dirección lista, con tu comunidad ya verificada. El contra: tu comunidad queda a la vista en la dirección.
+              <b>Sin tocar nada</b>: el handle va como subdominio de la Lightning Address, <code>bc1q…@mi-comunidad.{info.domain}</code>. Anda con cualquier wallet, sin integración ni código de tu lado. Para que nadie se equivoque al escribirla, pasales el link <code>{`https://${info.domain}/?community=mi-comunidad`}</code>: el armador de la home les deja la dirección lista, con tu comunidad fija (no la pueden cambiar) y ya verificada. El contra: tu comunidad queda a la vista en la dirección.
             </p>
             <p>
               <b>Si tu servicio ya resuelve Lightning Addresses</b> (un exchange que paga retiros, por ejemplo), también puede agregar el handle él mismo: resuelve la Lightning Address de tu usuario como siempre y le agrega <code>?community=&lt;handle&gt;</code> a la URL de LNURL-pay. ln2oc lo arrastra al callback, y el swap queda asociado a tu comunidad.

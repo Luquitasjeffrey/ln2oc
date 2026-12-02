@@ -231,6 +231,8 @@ pre .c { color: var(--dim); }
 .maker-comm summary { cursor: pointer; font-size: var(--step--1); color: var(--comm); width: fit-content; }
 .maker-comm[open] summary { margin-bottom: 0.1rem; }
 .maker .maker-comm input:focus { border-color: var(--comm); }
+.maker-comm-fixed { margin: 0; font-size: var(--step--1); color: var(--comm); }
+.maker-comm-fixed b { font-family: var(--mono); }
 .maker-comm-status { margin: 0; font-size: var(--step--1); color: var(--comm); }
 .maker-comm-status.is-bad { color: var(--bad); }
 

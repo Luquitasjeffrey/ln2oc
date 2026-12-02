@@ -26,7 +26,7 @@ docker compose up -d --build web                    # PUBLIC_API_URL fija la URL
 | `src/lib/bolt11.ts` | Lee red y monto de una invoice: `LnurlPay` no muestra una invoice que no coincida con lo pedido |
 | `src/lib/info.ts` | `useInstanceInfo()`: lee `GET /api/info` (una vez, memoizado). Si falla, usa `DEFAULT_INFO` y el footer dice "sin conexión" |
 | `src/lib/address.ts` | Validador de direcciones según la red (espejo liviano de `app/validator.py`; el backend vuelve a validar) |
-| `src/lib/community.ts` | Comunidad opcional del armador (`<dirección>@<comunidad>.<dominio>`): mismo formato que `app/community.py` (etiqueta DNS) y verificación contra la API con `?community=` en el well-known. `/?community=<nombre>` la precarga |
+| `src/lib/community.ts` | Comunidad opcional del armador (`<dirección>@<comunidad>.<dominio>`): mismo formato que `app/community.py` (etiqueta DNS) y verificación contra la API con `?community=` en el well-known. `/?community=<nombre>` la fija (sin campo editable; un nombre inválido se ignora) |
 | `src/lib/fees.ts` | Mismo cálculo de payout que `app/fees.py` (enteros, basis points). Mantenerlos iguales |
 | `src/components/` | `Layout` (`SiteLayout`/`DocsLayout`, header "¿Quién sos?", footer con versión/commit, banners de halt y de red de prueba), `AddressMaker` (con `withPay`), `LnurlPay`, `Qr`, `FlowPlayer`, `Sequence`, `SwapLedger` |
 

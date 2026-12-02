@@ -11,7 +11,8 @@ const EXAMPLE: Record<string, string> = {
   regtest: "bcrt1qac9zasaevp62vwnnuylkm3vsy99gxahlm5n0tz",
 };
 
-/** ?community=<name> in the page URL prefills the community (a link a community leader can share). */
+/** ?community=<name> in the page URL sets the community, fixed (a link a community leader can
+ * share with their users). An invalid name is ignored: the field stays free. */
 function communityFromUrl(): string {
   const c = cleanCommunity(new URLSearchParams(window.location.search).get("community") ?? "");
   return validCommunity(c) ? c : "";
@@ -26,6 +27,7 @@ export function AddressMaker({ withPay = false }: { withPay?: boolean }) {
   const [result, setResult] = useState<AddressResult>({ state: "empty" });
   const [initialCommunity] = useState(communityFromUrl);
   const [communityRaw, setCommunityRaw] = useState(initialCommunity);
+  const locked = initialCommunity !== "";
   const [check, setCheck] = useState<CommunityCheck | "checking" | null>(null);
   const [copyLabel, setCopyLabel] = useState("Copiar");
   const outRef = useRef<HTMLOutputElement>(null);
@@ -130,23 +132,34 @@ export function AddressMaker({ withPay = false }: { withPay?: boolean }) {
         </button>
       </div>
       <p className="maker-status">{status}</p>
-      <details className="maker-comm" open={initialCommunity !== ""}>
-        <summary>¿Venís por una comunidad? (opcional)</summary>
-        <input
-          id="comm-in"
-          type="text"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          aria-label="Comunidad"
-          placeholder="nombre de la comunidad, p. ej. mi-comunidad"
-          value={communityRaw}
-          onChange={(e) => setCommunityRaw(e.target.value)}
-        />
-        {communityStatus && (
-          <p className={`maker-comm-status${communityStatus.bad ? " is-bad" : ""}`}>{communityStatus.msg}</p>
-        )}
-      </details>
+      {locked ? (
+        <div className="maker-comm">
+          <p className="maker-comm-fixed">
+            Venís por la comunidad <b>{community}</b>
+          </p>
+          {communityStatus && (
+            <p className={`maker-comm-status${communityStatus.bad ? " is-bad" : ""}`}>{communityStatus.msg}</p>
+          )}
+        </div>
+      ) : (
+        <details className="maker-comm">
+          <summary>¿Venís por una comunidad? (opcional)</summary>
+          <input
+            id="comm-in"
+            type="text"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            aria-label="Comunidad"
+            placeholder="nombre de la comunidad, p. ej. mi-comunidad"
+            value={communityRaw}
+            onChange={(e) => setCommunityRaw(e.target.value)}
+          />
+          {communityStatus && (
+            <p className={`maker-comm-status${communityStatus.bad ? " is-bad" : ""}`}>{communityStatus.msg}</p>
+          )}
+        </details>
+      )}
       {withPay && addr && communityValid && (!community || check === "ok") && (
         <LnurlPay key={`${addr} ${community}`} addr={addr} community={community || undefined} />
       )}
